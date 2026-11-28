@@ -105,6 +105,7 @@ class Bee extends Animal {
 
                 $ev = new \pocketmine\event\entity\EntityDamageByEntityEvent($this, $player, \pocketmine\event\entity\EntityDamageEvent::CAUSE_ENTITY_ATTACK, 2.0);
                 $player->attack($ev);
+                $this->applyRareAbilitiesAfterMeleeHit($player, $ev);
 
                 $player->getEffects()->add(new \pocketmine\entity\effect\EffectInstance(
                     \pocketmine\entity\effect\VanillaEffects::POISON(),

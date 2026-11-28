@@ -89,7 +89,6 @@ abstract class Monster extends BaseMob {
         if ($this->attackDelay > 0) {
             $this->attackDelay -= 10;
         }
-
         $nearest = null;
         $minDist = 1600;
 
@@ -120,6 +119,7 @@ abstract class Monster extends BaseMob {
             if ($minDist < 2.5 && $this->attackDelay <= 0 && $this->canMeleeAttack()) {
                 $ev = new EntityDamageByEntityEvent($this, $nearest, EntityDamageEvent::CAUSE_ENTITY_ATTACK, $this->getAttackDamage());
                 $nearest->attack($ev);
+                $this->applyRareAbilitiesAfterMeleeHit($nearest, $ev);
 
                 if ($nearest instanceof Player && !$ev->isCancelled()) {
                     if ($this instanceof \BeeAZ\AZVanillaMobs\entity\overworld\CaveSpider) {

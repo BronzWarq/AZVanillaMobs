@@ -1,8 +1,8 @@
 # 🐾 AZVanillaMobs
 
-Release **1.1.0** targets PocketMine-MP 5.44.x and PHP 8.4. It adds persistent spawn telemetry, UUID bestiary and hunt badges, configurable spawn conditions, and weighted rare encounter archetypes; see the [release notes](docs/releases/v1.1.0.md). A fresh installation includes default world profiles. Existing `config.yml` files are not overwritten: if your world names differ, add them to `worlds` manually.
+Release **1.2.0** targets PocketMine-MP 5.44.x and PHP 8.4; see the [release notes](docs/releases/v1.2.0.md). It adds rare combat abilities, species-level spawn telemetry, daily and weekly hunt goals with guarded rewards, admin diagnostics, and in-game menus. A fresh installation includes default world profiles. Existing `config.yml` files are not overwritten: add your world names to `worlds` and copy any new ability/goal settings you want from the current default config.
 
-The plugin uses the standard `EntityDeathEvent` and is compatible with [RPGMoney Bedrock 1.1.1](https://github.com/BronzWarq/RPGMoney/releases/tag/bedrock-v1.1.1) for money rewards. Neither RPGMoney nor EconomyAPI is required for the mobs themselves. Installing another plugin that registers the same mob types may cause conflicts. Version 1.1.0 was syntax-checked and smoke-tested on PocketMine-MP 5.44.3; live natural spawn rates, multi-day sleep behavior, trading with real clients, and multiplayer performance need server-specific observation.
+The plugin uses the standard `EntityDeathEvent` and is compatible with [RPGMoney Bedrock](https://github.com/BronzWarq/RPGMoney) through EconomyAPI for optional hunt-goal money rewards; both economy plugins remain optional for mob spawning. Installing another plugin that registers the same mob types may cause conflicts. Version 1.2.0 passes PHP lint and a runtime smoke scenario on PocketMine-MP 5.44.3; live natural spawn rates, multi-day sleep behavior, trading with real clients, and multiplayer performance need server-specific observation.
 
 Download the PHAR from the [fork's releases](https://github.com/BronzWarq/AZVanillaMobs/releases). To build it yourself, use PHP 8.4 with Phar:
 
@@ -55,9 +55,12 @@ The PHAR and its SHA-256 checksum will appear in `dist/`. The original author is
 - Bounded spawn attempts that use only already-loaded chunks
 - Optional rare hostile encounters with persistent health/damage settings and bonus drops
 - Weighted rare archetypes with separate names, stats, and bonus drops
+- Configurable rare melee abilities: poison, wither, knockback, and life drain
 - Per-mob spawn conditions for time, light level, height, weather, and supporting terrain
-- Persistent spawn telemetry with 24-hour world-level attempt, success, rejection, and cycle-time summaries
-- UUID-based bestiary, habitat history, and one-time configurable hunt badges
+- Persistent spawn telemetry with 24-hour world, profile, and species summaries
+- UUID-based bestiary, habitat history, lifetime badges, and UTC-based daily/weekly hunt goals
+- Optional item rewards and EconomyAPI money rewards for completed goals; ambiguous payouts are held for manual review and never automatically repeated
+- In-game player and admin menus powered by the bundled PMForms library
 - Distant natural hostile mobs despawn without removing named, interacted, leashed, mounted, or rare mobs
 
 ## 🌊 Aquatic Features
@@ -132,8 +135,12 @@ AZVanillaMobs is built specifically for PocketMine-MP performance:
 | `/azsummon <mob> [amount]` (`/azmob`) | Spawn 1–20 AZVanillaMobs using a dedicated command name |
 | `/azkill <@e|mob>` | Remove plugin entities |
 | `/azm status [world]` | Inspect mob counts and persisted 24-hour spawn metrics, optionally for one world |
+| `/azm menu` | Open the in-game admin menu |
+| `/azm diagnose` | Check configuration, storage, worlds, and optional economy integrations |
+| `/azm pending` | List hunt rewards that need manual review |
+| `/azm resolve <uuid> <goal> <period> paid` or `dismiss` | Close a reward claim after checking its external payout |
 | `/azm reload` | Reload configuration and report invalid settings to the server log |
-| `/azbestiary` (`/azhunt`) | View your UUID-based kill history, habitats, hunt goals, and claim earned badges |
+| `/azbestiary` (`/azhunt`) | Open the in-game bestiary and hunt goals; `/azbestiary claim <goal>` remains available |
 
 ---
 
@@ -186,6 +193,7 @@ spawn-profiles:
           weight: 3
           health-multiplier: 2.0
           damage-multiplier: 1.3
+          abilities: [heavy_strike, life_drain]
           bonus-drop: {item: gold_ingot, amount: 2, chance: 0.5}
 
 bestiary:
@@ -194,9 +202,24 @@ bestiary:
   goals:
     zombie_hunter: {title: Zombie Hunter, mob: zombie, target: 25}
     desert_hunter: {title: Desert Hunter, mob: husk, biome: desert, target: 10}
+    daily_slayer:
+      title: Daily Slayer
+      mob: zombie
+      target: 10
+      period: daily
+      reward:
+        items: [{item: golden_apple, amount: 1}]
+    weekly_rare_hunter:
+      title: Weekly Rare Hunter
+      mob: '*'
+      target: 2
+      rare: true
+      period: weekly
+      reward:
+        items: [{item: emerald, amount: 3}]
 ```
 
-`time` supports `day`, `dawn`, `dusk`, and `night`; light values range from 0 to 15. `ground-blocks` accepts block names and `*`/`?` patterns. Hunt goals can count a mob ID, all species (`mob: "*"`), rare kills (`rare: true`), and optionally a biome. Claimed badges are stored by player UUID and cannot be claimed twice.
+`time` supports `day`, `dawn`, `dusk`, and `night`; light values range from 0 to 15. `ground-blocks` accepts block names and `*`/`?` patterns. Hunt goals can count a mob ID, all species (`mob: "*"`), rare kills (`rare: true`), and optionally a biome. Set `period` to `daily` or `weekly` to track progress by UUID using UTC calendar periods; omit it for a lifetime goal. Rewards may include `items` and optional `money` (requires a compatible EconomyAPI plugin). A claim is reserved before payout; uncertain payouts are visible to admins with `/azm pending` and are never automatically replayed.
 
 Legacy world values such as `"world": "overworld"` remain supported. See [the survival-server guide](docs/SURVIVAL_GUIDE.md) for profile tuning and optional RPGMoney setup.
 

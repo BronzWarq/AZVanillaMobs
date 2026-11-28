@@ -10,6 +10,8 @@ use pocketmine\math\Vector3;
 use pocketmine\nbt\tag\CompoundTag;
 use pocketmine\entity\Location;
 use pocketmine\player\Player;
+use pocketmine\event\entity\EntityDamageByEntityEvent;
+use pocketmine\event\entity\EntityDamageEvent;
 
 abstract class BaseMob extends Living
 {
@@ -21,6 +23,9 @@ abstract class BaseMob extends Living
     private bool $rareEncounter = false;
     private float $rareDamageMultiplier = 1.0;
     private string $rareArchetype = 'legacy';
+    /** @var list<string> */
+    private array $rareAbilities = [];
+    private int $rareAbilityCooldownTicks = 0;
     /** @var array{item: string, amount: int, chance: float}|null */
     private ?array $rareBonusDrop = null;
 
@@ -44,6 +49,10 @@ abstract class BaseMob extends Living
         $this->rareDamageMultiplier = max(1.0, min(3.0, $nbt->getFloat("AZRareDamageMultiplier", 1.0)));
         $archetype = strtolower($nbt->getString("AZRareArchetype", "legacy"));
         $this->rareArchetype = preg_match('/^[a-z0-9_-]{1,32}$/', $archetype) === 1 ? $archetype : 'legacy';
+        $abilities = json_decode($nbt->getString("AZRareAbilities", "[]"), true);
+        if (is_array($abilities)) {
+            $this->rareAbilities = self::filterRareAbilities($abilities);
+        }
         $rareItem = $nbt->getString("AZRareBonusItem", "");
         if ($rareItem !== "") {
             $this->rareBonusDrop = [
@@ -84,6 +93,7 @@ abstract class BaseMob extends Living
         $nbt->setByte("AZRareEncounter", $this->rareEncounter ? 1 : 0);
         $nbt->setFloat("AZRareDamageMultiplier", $this->rareDamageMultiplier);
         $nbt->setString("AZRareArchetype", $this->rareArchetype);
+        $nbt->setString("AZRareAbilities", json_encode($this->rareAbilities, JSON_UNESCAPED_SLASHES) ?: '[]');
         if ($this->rareBonusDrop !== null) {
             $nbt->setString("AZRareBonusItem", $this->rareBonusDrop['item']);
             $nbt->setInt("AZRareBonusAmount", $this->rareBonusDrop['amount']);
@@ -297,6 +307,58 @@ abstract class BaseMob extends Living
         return $this->rareDamageMultiplier;
     }
 
+    /** @param list<string> $abilities */
+    public function setRareAbilities(array $abilities): void
+    {
+        $this->rareAbilities = self::filterRareAbilities($abilities);
+    }
+
+    /** @return list<string> */
+    public function getRareAbilities(): array
+    {
+        return $this->rareAbilities;
+    }
+
+    public function applyRareAbilitiesAfterMeleeHit(Living $target, EntityDamageByEntityEvent $event): void
+    {
+        if (!$this->rareEncounter || $this->rareAbilities === [] || $this->rareAbilityCooldownTicks > 0 ||
+            $event->getDamager() !== $this || $event->getEntity() !== $target ||
+            $event->getCause() !== EntityDamageEvent::CAUSE_ENTITY_ATTACK || $event->isCancelled()) {
+            return;
+        }
+        $this->rareAbilityCooldownTicks = 60;
+        foreach ($this->rareAbilities as $ability) {
+            if ($ability === 'poison' && $target instanceof Player) {
+                $target->getEffects()->add(new \pocketmine\entity\effect\EffectInstance(\pocketmine\entity\effect\VanillaEffects::POISON(), 80, 0));
+            } elseif ($ability === 'wither' && $target instanceof Player) {
+                $target->getEffects()->add(new \pocketmine\entity\effect\EffectInstance(\pocketmine\entity\effect\VanillaEffects::WITHER(), 80, 0));
+            } elseif ($ability === 'heavy_strike') {
+                $dx = $target->getLocation()->x - $this->getLocation()->x;
+                $dz = $target->getLocation()->z - $this->getLocation()->z;
+                $length = sqrt($dx * $dx + $dz * $dz);
+                if ($length > 0.0) {
+                    $target->addMotion($dx / $length * 0.45, 0.2, $dz / $length * 0.45);
+                }
+            } elseif ($ability === 'life_drain') {
+                $healing = max(1.0, min(6.0, $this->getMaxHealth() * 0.08));
+                $this->setHealth(min($this->getMaxHealth(), $this->getHealth() + $healing));
+            }
+        }
+    }
+
+    /** @param array<mixed> $abilities @return list<string> */
+    private static function filterRareAbilities(array $abilities): array
+    {
+        $allowed = ['poison', 'wither', 'heavy_strike', 'life_drain'];
+        $filtered = [];
+        foreach ($abilities as $ability) {
+            if (is_string($ability) && in_array($ability, $allowed, true) && !in_array($ability, $filtered, true)) {
+                $filtered[] = $ability;
+            }
+        }
+        return $filtered;
+    }
+
     /** @param array{item: string, amount: int, chance: float}|null $drop */
     public function setRareBonusDrop(?array $drop): void
     {
@@ -397,6 +459,9 @@ abstract class BaseMob extends Living
 
     public function onUpdate(int $currentTick): bool
     {
+        if ($this->rareAbilityCooldownTicks > 0) {
+            --$this->rareAbilityCooldownTicks;
+        }
         if ($this->isSwimming()) {
             $this->gravity = 0.0;
         } else {

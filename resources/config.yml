@@ -90,18 +90,21 @@ spawn-profiles:
           weight: 3
           health-multiplier: 2.0
           damage-multiplier: 1.3
+          abilities: [heavy_strike, life_drain]
           bonus-drop: {item: gold_ingot, amount: 2, chance: 0.5}
         stalker:
           display-name: Stalker
           weight: 2
           health-multiplier: 1.25
           damage-multiplier: 1.7
+          abilities: [poison, heavy_strike]
           bonus-drop: {item: emerald, amount: 1, chance: 0.35}
         guardian:
           display-name: Guardian
           weight: 1
           health-multiplier: 1.8
           damage-multiplier: 1.15
+          abilities: [wither, life_drain]
           bonus-drop: {item: diamond, amount: 1, chance: 0.75}
   sparse:
     interval-seconds: 8
@@ -120,7 +123,8 @@ spawn-profiles:
       enabled: false
 
 # UUID-based kill tracking is limited to naturally spawned mobs by default.
-# Hunt badges are persistent, one-time milestones with no economy side effects.
+# Lifetime badges are one-time. Daily and weekly progress uses UTC periods and is stored by UUID.
+# Optional reward.money requires a compatible EconomyAPI plugin; reward.items uses PocketMine item names.
 bestiary:
   enabled: true
   only-natural-kills: true
@@ -143,6 +147,23 @@ bestiary:
       mob: '*'
       target: 3
       rare: true
+    daily_slayer:
+      title: Daily Slayer
+      mob: zombie
+      target: 10
+      period: daily
+      reward:
+        items:
+          - {item: golden_apple, amount: 1}
+    weekly_rare_hunter:
+      title: Weekly Rare Hunter
+      mob: '*'
+      target: 2
+      rare: true
+      period: weekly
+      reward:
+        items:
+          - {item: emerald, amount: 3}
 
 # Entity type limits (max number of specific mob types can spawn)
 entity-type-limits:

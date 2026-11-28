@@ -1,3 +1,21 @@
+# AZVanillaMobs 1.2.0
+
+## Русский
+
+- Добавлены настраиваемые боевые способности редких архетипов; список способностей сохраняется вместе с мобом.
+- Телеметрия естественного спавна теперь показывает виды мобов по миру и профилю.
+- Добавлены ежедневные и недельные цели охотника с прогрессом по UUID, предметными наградами и необязательными денежными наградами через EconomyAPI.
+- Добавлен журнал выдачи целей с блокировкой повторной автоматической выплаты при неопределённом результате.
+- Добавлены администраторская диагностика, список наград на сверке и игровые формы бестиария/управления.
+
+## English
+
+- Add configurable rare-archetype combat abilities persisted with each mob.
+- Extend natural-spawn telemetry with species counts by world and profile.
+- Add daily and weekly UUID-based hunt goals, item rewards, and optional EconomyAPI money rewards.
+- Add a durable reward-claim journal that prevents automatic duplicate payouts when an outcome is uncertain.
+- Add admin diagnostics, reward review listing, and in-game bestiary/admin menus.
+
 # AZVanillaMobs 1.1.0
 
 ## Русский

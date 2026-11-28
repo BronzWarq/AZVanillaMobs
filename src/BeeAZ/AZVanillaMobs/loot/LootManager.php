@@ -46,6 +46,13 @@ class LootManager implements Listener {
                     $dimension,
                     $entity->isRareEncounter()
                 );
+                $this->plugin->getSurvivalDataStore()?->recordPeriodicHuntKill(
+                    $killer->getUniqueId()->toString(),
+                    $entity->getNetworkTypeId(),
+                    $biome,
+                    $entity->isRareEncounter(),
+                    is_array($bestiaryConfig['goals'] ?? null) ? $bestiaryConfig['goals'] : []
+                );
             }
         }
 

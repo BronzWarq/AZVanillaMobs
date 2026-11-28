@@ -47,6 +47,8 @@ class Zombie extends Monster {
         $drowned->setPersistenceRequired($this->isPersistenceRequired());
         if ($this->isRareEncounter()) {
             $drowned->setRareEncounter(true, $this->getRareDamageMultiplier());
+            $drowned->setRareArchetype($this->getRareArchetype());
+            $drowned->setRareAbilities($this->getRareAbilities());
             $drowned->setRareBonusDrop($this->getRareBonusDrop());
         }
         

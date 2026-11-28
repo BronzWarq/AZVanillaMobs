@@ -13,6 +13,8 @@ final class SurvivalDataStore
     private bool $reportedFailure = false;
     /** @var array<string, array{attempts:int, spawned:int, rejected:int, despawned:int, cycles:int, cycle_ms_sum:float, cycle_ms_max:float, rejections:array<string,int>}> */
     private array $pendingMetrics = [];
+    /** @var array<string, array<string, array<string, int>>> world => profile => mob id => count */
+    private array $pendingSpawnTypes = [];
     private int $lastMetricsFlush;
 
     public function __construct(private readonly Main $plugin)
@@ -47,6 +49,23 @@ final class SurvivalDataStore
                 claimed_at INTEGER NOT NULL,
                 PRIMARY KEY(player_uuid, goal_id)
             )',
+                'CREATE TABLE IF NOT EXISTS hunt_period_progress (
+                player_uuid TEXT NOT NULL,
+                goal_id TEXT NOT NULL,
+                period_id TEXT NOT NULL,
+                progress INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(player_uuid, goal_id, period_id)
+            )',
+                'CREATE TABLE IF NOT EXISTS hunt_reward_claims (
+                player_uuid TEXT NOT NULL,
+                goal_id TEXT NOT NULL,
+                period_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                reward_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(player_uuid, goal_id, period_id)
+            )',
                 'CREATE TABLE IF NOT EXISTS spawn_metrics (
                 world TEXT NOT NULL,
                 minute_bucket INTEGER NOT NULL,
@@ -60,8 +79,21 @@ final class SurvivalDataStore
                 rejections TEXT NOT NULL,
                 PRIMARY KEY(world, minute_bucket)
             )',
+                'CREATE TABLE IF NOT EXISTS spawn_type_metrics (
+                world TEXT NOT NULL,
+                profile TEXT NOT NULL,
+                minute_bucket INTEGER NOT NULL,
+                mob_id TEXT NOT NULL,
+                count INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(world, profile, minute_bucket, mob_id)
+            )',
                 'CREATE INDEX IF NOT EXISTS bestiary_player_idx ON bestiary_kills(player_uuid)',
+                'CREATE INDEX IF NOT EXISTS hunt_progress_player_idx ON hunt_period_progress(player_uuid, period_id)',
+                'CREATE INDEX IF NOT EXISTS hunt_progress_updated_idx ON hunt_period_progress(updated_at)',
+                'CREATE INDEX IF NOT EXISTS hunt_reward_status_idx ON hunt_reward_claims(status, updated_at)',
+                'DELETE FROM hunt_period_progress WHERE updated_at < ' . (time() - 180 * 86400),
                 'DELETE FROM spawn_metrics WHERE minute_bucket < ' . (time() - 30 * 86400),
+                'DELETE FROM spawn_type_metrics WHERE minute_bucket < ' . (time() - 30 * 86400),
             ];
             foreach ($schema as $sql) {
                 if (!$this->database->exec($sql)) {
@@ -243,7 +275,6 @@ final class SurvivalDataStore
         if (!$this->isAvailable()) {
             return false;
         }
-        $alreadyClaimed = $this->isGoalClaimed($uuid, $goalId);
         $statement = $this->database->prepare('INSERT OR IGNORE INTO hunt_claims(player_uuid, goal_id, claimed_at) VALUES(:uuid, :goal, :now)');
         if ($statement === false) {
             return false;
@@ -256,11 +287,205 @@ final class SurvivalDataStore
             $result->finalize();
         }
         $statement->close();
-        return !$alreadyClaimed && $result !== false && $this->isGoalClaimed($uuid, $goalId);
+        return $result !== false && $this->database->changes() === 1;
     }
 
-    /** @param array<string, int> $rejections */
-    public function recordSpawnCycle(string $world, int $attempts, int $spawned, int $despawned, array $rejections, float $cycleMilliseconds): void
+    public static function periodId(string $period, ?int $timestamp = null): string
+    {
+        $timestamp ??= time();
+        return match (strtolower($period)) {
+            'daily' => gmdate('Y-m-d', $timestamp),
+            'weekly' => gmdate('o-W', $timestamp),
+            default => 'lifetime',
+        };
+    }
+
+    /** @param array<string, mixed> $goals */
+    public function recordPeriodicHuntKill(string $uuid, string $mobId, string $biome, bool $rare, array $goals, ?int $timestamp = null): void
+    {
+        if (!$this->isAvailable()) {
+            return;
+        }
+        $uuid = strtolower($uuid);
+        $mobId = self::normalizeMobId($mobId);
+        $biome = self::normalizeBiome($biome);
+        $timestamp ??= time();
+        $statement = $this->database->prepare('INSERT INTO hunt_period_progress(player_uuid, goal_id, period_id, progress, updated_at)
+            VALUES(:uuid, :goal, :period, 1, :now)
+            ON CONFLICT(player_uuid, goal_id, period_id) DO UPDATE SET progress = progress + 1, updated_at = excluded.updated_at');
+        if ($statement === false) {
+            $this->reportFailure('Could not prepare periodic hunt progress.');
+            return;
+        }
+        foreach ($goals as $goalId => $goal) {
+            if (!is_string($goalId) || preg_match('/^[a-z0-9_-]{1,48}$/i', $goalId) !== 1 || !is_array($goal)) {
+                continue;
+            }
+            $period = strtolower((string)($goal['period'] ?? 'lifetime'));
+            if (!in_array($period, ['daily', 'weekly'], true)) {
+                continue;
+            }
+            $goalMob = is_string($goal['mob'] ?? null) ? self::normalizeMobId($goal['mob']) : '*';
+            $goalBiome = is_string($goal['biome'] ?? null) ? self::normalizeBiome($goal['biome']) : '*';
+            if (($goalMob !== '*' && $goalMob !== $mobId) || ($goalBiome !== '*' && $goalBiome !== $biome)
+                || (($goal['rare'] ?? false) === true && !$rare)) {
+                continue;
+            }
+            $statement->bindValue(':uuid', $uuid, SQLITE3_TEXT);
+            $statement->bindValue(':goal', $goalId, SQLITE3_TEXT);
+            $statement->bindValue(':period', self::periodId($period, $timestamp), SQLITE3_TEXT);
+            $statement->bindValue(':now', $timestamp, SQLITE3_INTEGER);
+            $result = $statement->execute();
+            if ($result instanceof \SQLite3Result) {
+                $result->finalize();
+            }
+            if ($result === false) {
+                $this->reportFailure('Could not save periodic hunt progress for ' . $goalId . '.');
+            }
+            $statement->clear();
+        }
+        $statement->close();
+    }
+
+    public function getPeriodicGoalProgress(string $uuid, string $goalId, string $period, ?int $timestamp = null): int
+    {
+        if (!$this->isAvailable() || !in_array(strtolower($period), ['daily', 'weekly'], true)) {
+            return 0;
+        }
+        $statement = $this->database->prepare('SELECT progress FROM hunt_period_progress WHERE player_uuid = :uuid AND goal_id = :goal AND period_id = :period');
+        if ($statement === false) {
+            return 0;
+        }
+        $statement->bindValue(':uuid', strtolower($uuid), SQLITE3_TEXT);
+        $statement->bindValue(':goal', $goalId, SQLITE3_TEXT);
+        $statement->bindValue(':period', self::periodId($period, $timestamp), SQLITE3_TEXT);
+        $result = $statement->execute();
+        $row = $result instanceof \SQLite3Result ? $result->fetchArray(SQLITE3_ASSOC) : false;
+        if ($result instanceof \SQLite3Result) {
+            $result->finalize();
+        }
+        $statement->close();
+        return is_array($row) ? max(0, (int)$row['progress']) : 0;
+    }
+
+    public function reserveHuntReward(string $uuid, string $goalId, string $periodId, string $rewardJson): bool
+    {
+        if (!$this->isAvailable()) {
+            return false;
+        }
+        $statement = $this->database->prepare('INSERT OR IGNORE INTO hunt_reward_claims(player_uuid, goal_id, period_id, status, reward_json, updated_at)
+            VALUES(:uuid, :goal, :period, \'reserved\', :reward, :now)');
+        if ($statement === false) {
+            return false;
+        }
+        $statement->bindValue(':uuid', strtolower($uuid), SQLITE3_TEXT);
+        $statement->bindValue(':goal', $goalId, SQLITE3_TEXT);
+        $statement->bindValue(':period', $periodId, SQLITE3_TEXT);
+        $statement->bindValue(':reward', $rewardJson, SQLITE3_TEXT);
+        $statement->bindValue(':now', time(), SQLITE3_INTEGER);
+        $result = $statement->execute();
+        if ($result instanceof \SQLite3Result) {
+            $result->finalize();
+        }
+        $statement->close();
+        // SQLite's change count distinguishes the call that inserted the unique claim
+        // from a concurrent/repeated INSERT OR IGNORE that found the existing row.
+        return $result !== false && $this->database->changes() === 1;
+    }
+
+    public function setHuntRewardState(string $uuid, string $goalId, string $periodId, string $from, string $to): bool
+    {
+        $transitions = [
+            'reserved' => ['paying', 'paid', 'dismissed'],
+            'paying' => ['paid', 'uncertain', 'failed', 'dismissed'],
+            'uncertain' => ['paid', 'dismissed'],
+            'failed' => ['paid', 'dismissed'],
+        ];
+        if (!$this->isAvailable() || !in_array($to, $transitions[$from] ?? [], true)) {
+            return false;
+        }
+        $statement = $this->database->prepare('UPDATE hunt_reward_claims SET status = :to, updated_at = :now
+            WHERE player_uuid = :uuid AND goal_id = :goal AND period_id = :period AND status = :from');
+        if ($statement === false) {
+            return false;
+        }
+        $statement->bindValue(':to', $to, SQLITE3_TEXT);
+        $statement->bindValue(':now', time(), SQLITE3_INTEGER);
+        $statement->bindValue(':uuid', strtolower($uuid), SQLITE3_TEXT);
+        $statement->bindValue(':goal', $goalId, SQLITE3_TEXT);
+        $statement->bindValue(':period', $periodId, SQLITE3_TEXT);
+        $statement->bindValue(':from', $from, SQLITE3_TEXT);
+        $result = $statement->execute();
+        if ($result instanceof \SQLite3Result) {
+            $result->finalize();
+        }
+        $statement->close();
+        return $result !== false && $this->getHuntRewardState($uuid, $goalId, $periodId) === $to;
+    }
+
+    public function getHuntRewardState(string $uuid, string $goalId, string $periodId): ?string
+    {
+        if (!$this->isAvailable()) {
+            return null;
+        }
+        $statement = $this->database->prepare('SELECT status FROM hunt_reward_claims WHERE player_uuid = :uuid AND goal_id = :goal AND period_id = :period');
+        if ($statement === false) {
+            return null;
+        }
+        $statement->bindValue(':uuid', strtolower($uuid), SQLITE3_TEXT);
+        $statement->bindValue(':goal', $goalId, SQLITE3_TEXT);
+        $statement->bindValue(':period', $periodId, SQLITE3_TEXT);
+        $result = $statement->execute();
+        $row = $result instanceof \SQLite3Result ? $result->fetchArray(SQLITE3_ASSOC) : false;
+        if ($result instanceof \SQLite3Result) {
+            $result->finalize();
+        }
+        $statement->close();
+        return is_array($row) ? (string)$row['status'] : null;
+    }
+
+    /** @return list<array{player_uuid:string, goal_id:string, period_id:string, status:string, updated_at:int, reward_json:string}> */
+    public function getUnresolvedHuntRewards(int $limit = 20): array
+    {
+        if (!$this->isAvailable()) {
+            return [];
+        }
+        $statement = $this->database->prepare('SELECT player_uuid, goal_id, period_id, status, updated_at, reward_json FROM hunt_reward_claims
+            WHERE status IN (\'reserved\', \'paying\', \'uncertain\', \'failed\') ORDER BY updated_at ASC LIMIT :limit');
+        if ($statement === false) {
+            return [];
+        }
+        $statement->bindValue(':limit', max(1, min(100, $limit)), SQLITE3_INTEGER);
+        $result = $statement->execute();
+        $rows = [];
+        if ($result instanceof \SQLite3Result) {
+            while (($row = $result->fetchArray(SQLITE3_ASSOC)) !== false) {
+                $rows[] = ['player_uuid' => (string)$row['player_uuid'], 'goal_id' => (string)$row['goal_id'],
+                    'period_id' => (string)$row['period_id'], 'status' => (string)$row['status'], 'updated_at' => (int)$row['updated_at'],
+                    'reward_json' => (string)$row['reward_json']];
+            }
+            $result->finalize();
+        }
+        $statement->close();
+        return $rows;
+    }
+
+    public function countUnresolvedHuntRewards(): int
+    {
+        if (!$this->isAvailable()) {
+            return 0;
+        }
+        $result = $this->database->query("SELECT COUNT(*) AS total FROM hunt_reward_claims WHERE status IN ('reserved', 'paying', 'uncertain', 'failed')");
+        if (!$result instanceof \SQLite3Result) {
+            return 0;
+        }
+        $row = $result->fetchArray(SQLITE3_ASSOC);
+        $result->finalize();
+        return is_array($row) ? max(0, (int)$row['total']) : 0;
+    }
+
+    /** @param array<string, int> $rejections @param array<string, int> $spawnTypes */
+    public function recordSpawnCycle(string $world, int $attempts, int $spawned, int $despawned, array $rejections, float $cycleMilliseconds, string $profile = 'default', array $spawnTypes = []): void
     {
         if (!$this->isAvailable()) {
             return;
@@ -281,6 +506,12 @@ final class SurvivalDataStore
             $metrics['rejections'][$reason] = ($metrics['rejections'][$reason] ?? 0) + max(0, $count);
         }
         $this->pendingMetrics[$world] = $metrics;
+        foreach ($spawnTypes as $mobId => $count) {
+            if (!is_string($mobId) || preg_match('/^[a-z0-9_:-]{1,96}$/i', $mobId) !== 1 || !is_numeric($count) || (int)$count <= 0) {
+                continue;
+            }
+            $this->pendingSpawnTypes[$world][$profile][$mobId] = ($this->pendingSpawnTypes[$world][$profile][$mobId] ?? 0) + (int)$count;
+        }
         if (time() - $this->lastMetricsFlush >= 60) {
             $this->flushSpawnMetrics();
         }
@@ -288,7 +519,7 @@ final class SurvivalDataStore
 
     public function flushSpawnMetrics(): void
     {
-        if (!$this->isAvailable() || $this->pendingMetrics === []) {
+        if (!$this->isAvailable() || ($this->pendingMetrics === [] && $this->pendingSpawnTypes === [])) {
             $this->lastMetricsFlush = time();
             return;
         }
@@ -347,16 +578,18 @@ final class SurvivalDataStore
             }
             $statement->close();
         }
+        $this->flushSpawnTypeMetrics($bucket);
         $this->lastMetricsFlush = time();
         if (time() % 3600 < 60) {
             $this->database->exec('DELETE FROM spawn_metrics WHERE minute_bucket < ' . (time() - 30 * 86400));
+            $this->database->exec('DELETE FROM spawn_type_metrics WHERE minute_bucket < ' . (time() - 30 * 86400));
         }
     }
 
-    /** @return array{attempts:int, spawned:int, rejected:int, despawned:int, cycles:int, average_ms:float, max_ms:float, rejections:array<string,int>} */
+    /** @return array{attempts:int, spawned:int, rejected:int, despawned:int, cycles:int, average_ms:float, max_ms:float, rejections:array<string,int>, spawn_types:array<string,int>, spawn_types_by_profile:array<string,array<string,int>>} */
     public function getSpawnTelemetrySummary(?string $world = null, int $windowSeconds = 86400): array
     {
-        $summary = ['attempts' => 0, 'spawned' => 0, 'rejected' => 0, 'despawned' => 0, 'cycles' => 0, 'average_ms' => 0.0, 'max_ms' => 0.0, 'rejections' => []];
+        $summary = ['attempts' => 0, 'spawned' => 0, 'rejected' => 0, 'despawned' => 0, 'cycles' => 0, 'average_ms' => 0.0, 'max_ms' => 0.0, 'rejections' => [], 'spawn_types' => [], 'spawn_types_by_profile' => []];
         if (!$this->isAvailable()) {
             return $summary;
         }
@@ -395,8 +628,86 @@ final class SurvivalDataStore
         }
         $statement->close();
         $summary['average_ms'] = $summary['cycles'] > 0 ? round($cycleMilliseconds / $summary['cycles'], 2) : 0.0;
+        $typesSql = 'SELECT profile, mob_id, SUM(count) AS count FROM spawn_type_metrics WHERE minute_bucket >= :since';
+        if ($world !== null) {
+            $typesSql .= ' AND world = :world';
+        }
+        $typesSql .= ' GROUP BY profile, mob_id ORDER BY profile ASC, count DESC, mob_id ASC';
+        $typesStatement = $this->database->prepare($typesSql);
+        if ($typesStatement !== false) {
+            $typesStatement->bindValue(':since', time() - max(60, $windowSeconds), SQLITE3_INTEGER);
+            if ($world !== null) {
+                $typesStatement->bindValue(':world', $world, SQLITE3_TEXT);
+            }
+            $typesResult = $typesStatement->execute();
+            if ($typesResult instanceof \SQLite3Result) {
+                while (($row = $typesResult->fetchArray(SQLITE3_ASSOC)) !== false) {
+                    $profile = (string)$row['profile'];
+                    $mobId = (string)$row['mob_id'];
+                    $count = (int)$row['count'];
+                    $summary['spawn_types'][$mobId] = ($summary['spawn_types'][$mobId] ?? 0) + $count;
+                    $summary['spawn_types_by_profile'][$profile][$mobId] = $count;
+                }
+                $typesResult->finalize();
+            }
+            $typesStatement->close();
+        }
+        arsort($summary['spawn_types']);
+        foreach ($summary['spawn_types_by_profile'] as &$profileTypes) {
+            arsort($profileTypes);
+            $profileTypes = array_slice($profileTypes, 0, 8, true);
+        }
+        unset($profileTypes);
         arsort($summary['rejections']);
         return $summary;
+    }
+
+    private function flushSpawnTypeMetrics(int $bucket): void
+    {
+        foreach ($this->pendingSpawnTypes as $world => $profiles) {
+            $saved = $this->database->exec('BEGIN IMMEDIATE') !== false;
+            if (!$saved) {
+                $this->reportFailure('Could not start species telemetry transaction.');
+                continue;
+            }
+            foreach ($profiles as $profile => $mobCounts) {
+                foreach ($mobCounts as $mobId => $count) {
+                    $statement = $this->database->prepare('INSERT INTO spawn_type_metrics(world, profile, minute_bucket, mob_id, count)
+                        VALUES(:world, :profile, :bucket, :mob, :count)
+                        ON CONFLICT(world, profile, minute_bucket, mob_id) DO UPDATE SET count = count + excluded.count');
+                    if ($statement === false) {
+                        $saved = false;
+                        continue;
+                    }
+                    $statement->bindValue(':world', $world, SQLITE3_TEXT);
+                    $statement->bindValue(':profile', $profile, SQLITE3_TEXT);
+                    $statement->bindValue(':bucket', $bucket, SQLITE3_INTEGER);
+                    $statement->bindValue(':mob', $mobId, SQLITE3_TEXT);
+                    $statement->bindValue(':count', $count, SQLITE3_INTEGER);
+                    $result = $statement->execute();
+                    if ($result instanceof \SQLite3Result) {
+                        $result->finalize();
+                    }
+                    if ($result === false) {
+                        $saved = false;
+                        $this->reportFailure('Could not save species spawn telemetry.');
+                    }
+                    $statement->close();
+                }
+            }
+            if ($saved) {
+                if ($this->database->exec('COMMIT') === false) {
+                    $saved = false;
+                    $this->database->exec('ROLLBACK');
+                    $this->reportFailure('Could not commit species spawn telemetry transaction.');
+                }
+            } else {
+                $this->database->exec('ROLLBACK');
+            }
+            if ($saved) {
+                unset($this->pendingSpawnTypes[$world]);
+            }
+        }
     }
 
     public function close(): void

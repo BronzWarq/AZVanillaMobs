@@ -149,6 +149,7 @@ class Piglin extends Monster {
             if ($minDist < 2.5 && $this->attackDelay <= 0) {
                 $ev = new \pocketmine\event\entity\EntityDamageByEntityEvent($this, $nearest, \pocketmine\event\entity\EntityDamageEvent::CAUSE_ENTITY_ATTACK, $this->getAttackDamage());
                 $nearest->attack($ev);
+                $this->applyRareAbilitiesAfterMeleeHit($nearest, $ev);
                 $this->attackDelay = 20;
             }
         } else {

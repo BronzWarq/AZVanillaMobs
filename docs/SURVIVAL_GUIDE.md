@@ -48,6 +48,11 @@ spawn-profiles:
         item: diamond
         amount: 1
         chance: 0.1
+      archetypes:
+        brute:
+          abilities: [heavy_strike, life_drain]
+        stalker:
+          abilities: [poison, heavy_strike]
   sparse:
     interval-seconds: 8
     attempts-per-player: 1
@@ -64,7 +69,7 @@ Spawn attempts are limited per cycle and use already generated, loaded chunks, s
 
 `mob-conditions` adds optional filters per mob without changing its category, weight, or biome rules. Available fields are `time` (`day`, `dawn`, `dusk`, `night`), `min-light`/`max-light` (0–15), `min-y`/`max-y`, `weather` (`clear`, `rain`, `thunder`), and `ground-blocks` (block names or `*`/`?` patterns). The ground check uses the block directly below the candidate spawn position. Leave a field out to allow any value.
 
-Use `/azm status [world]` to inspect current population and persisted telemetry for the last 24 hours: attempts, successful spawns, rejected attempts, average/max cycle time, and top rejection reasons. Telemetry is stored by world and minute in `survival.sqlite3`; old metric rows are pruned after 30 days.
+Use `/azm status [world]` to inspect current population and persisted telemetry for the last 24 hours: attempts, successful spawns, rejected attempts, average/max cycle time, top rejection reasons, and most-spawned species. Spawn species counts are grouped by world and profile. Telemetry is stored in `survival.sqlite3`; old metric rows are pruned after 30 days.
 
 ## Phantoms
 
@@ -83,24 +88,43 @@ Rare encounters are disabled by default. Enable them per profile under `rare-enc
 
 Start with a low chance and a small bonus. Use recognized PocketMine item names, for example `diamond`, `emerald`, or `gold_ingot`. An unknown item is skipped and reported in the server log.
 
-Profiles may define weighted `archetypes` under `rare-encounters`. Each archetype can set `display-name`, `weight`, `health-multiplier`, `damage-multiplier`, and its own `bonus-drop`; `bonus-drop: false` disables a drop for that archetype. The selected archetype ID and its combat/drop values are saved with the entity, so tuning the profile does not rewrite an already spawned rare mob.
+Profiles may define weighted `archetypes` under `rare-encounters`. Each archetype can set `display-name`, `weight`, `health-multiplier`, `damage-multiplier`, `abilities`, and its own `bonus-drop`; `bonus-drop: false` disables a drop for that archetype. Supported abilities are `poison`, `wither`, `heavy_strike` (short knockback), and `life_drain`. They trigger at most once per 60 server ticks (three seconds at 20 TPS) after an uncancelled melee hit. The selected archetype, abilities, and combat/drop values are saved with the entity, so tuning the profile does not rewrite an already spawned rare mob.
 
 ## UUID bestiary and hunt badges
 
 Player kill history is stored under the player's UUID, not the current name. It records species, biome, dimension, total kills, and rare kills in the same `survival.sqlite3` database. By default only naturally spawned AZVanillaMobs count; change `bestiary.only-natural-kills` if the server wants spawn-egg or command-spawn kills included.
 
-Use `/azbestiary` (alias `/azhunt`) to view recorded species and habitats, `/azbestiary goals` to view milestones, and `/azbestiary claim <goal>` to claim an earned badge once. Goals are configured by ID under `bestiary.goals` and may require a species, any species (`mob: "*"`), rare kills (`rare: true`), or a biome. Badges are persistent achievements displayed by the plugin; they do not grant items or economy funds.
+Use `/azbestiary` (alias `/azhunt`) to open the in-game bestiary and goal menu, `/azbestiary goals` to view milestones in chat, and `/azbestiary claim <goal>` to claim an earned goal by command. Goals are configured by ID under `bestiary.goals` and may require a species, any species (`mob: "*"`), rare kills (`rare: true`), or a biome. Omit `period` for a lifetime goal; `daily` and `weekly` goals use UTC dates and persist progress by UUID in SQLite.
+
+Goals can grant items and optionally money:
+
+```yaml
+  daily_zombies:
+    title: Daily zombie hunt
+    mob: zombie
+    target: 10
+    period: daily
+    reward:
+      items:
+        - {item: golden_apple, amount: 1}
+      money: 50
+```
+
+Money rewards require a compatible, enabled EconomyAPI and are optional; AZVanillaMobs does not require RPGMoney or EconomyAPI for mob spawning. If RPGMoney Bedrock is installed, both plugins use the same EconomyAPI balance. Reward claims are reserved in SQLite before payout. If an EconomyAPI result or final receipt is uncertain, the claim is held and will not be automatically paid a second time. `/azm pending` lists claims and reward contents for review. After checking the EconomyAPI balance/log and inventory, an admin can close one with `/azm resolve <uuid> <goal> <period> paid` or `dismiss`; neither action repeats a payout.
 
 ## Commands and diagnostics
 
 - `/azsummon <mob> [amount]` (alias `/azmob`) creates plugin mobs under a dedicated command name, avoiding collisions with other plugins that provide `/summon`.
 - `/azm status` shows current mob counts, spawn attempts, successes, rejections, recent cycle time, and the most common rejection reasons.
 - `/azm status [world]` also shows persisted spawn telemetry from the last 24 hours, optionally for one world.
+- `/azm menu` opens the in-game admin menu; `/azm diagnose` checks storage, loaded worlds, spawn settings, and optional economy plugins.
+- `/azm pending` lists hunt reward claims that need manual review.
+- `/azm resolve <uuid> <goal> <period> <paid|dismiss>` marks a reviewed claim complete or permanently dismisses it.
 - `/azm reload` reloads configuration and reports invalid values in the server log.
 - `/azbestiary` (`/azhunt`) shows a player's UUID-based bestiary and hunt milestones.
 - `/azkill <@e|mob>` removes plugin entities.
 
-Administration commands require the `azvanillamobs.command.admin` permission. The bestiary command uses `azvanillamobs.command.bestiary` (enabled for all players by default). Spawn, dimension, profile, cap, weight, category, spawn condition, phantom, rare chance, and hunt-goal settings are checked at enable and reload.
+Administration commands require the `azvanillamobs.command.admin` permission. The bestiary command uses `azvanillamobs.command.bestiary` (enabled for all players by default). Spawn, dimension, profile, cap, weight, category, spawn condition, phantom, rare chance, rare ability, and hunt-goal period settings are checked at enable and reload.
 
 ## Optional RPGMoney Bedrock rewards
 

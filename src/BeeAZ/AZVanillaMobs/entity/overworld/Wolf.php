@@ -303,6 +303,7 @@ class Wolf extends Animal {
 
                 $ev = new EntityDamageByEntityEvent($this, $this->angryTarget, EntityDamageEvent::CAUSE_ENTITY_ATTACK, $this->isTamed ? 5.0 : 3.0);
                 $this->angryTarget->attack($ev);
+                $this->applyRareAbilitiesAfterMeleeHit($this->angryTarget, $ev);
                 $this->attackDelay = 15;
             }
             return;

@@ -23,6 +23,8 @@ class SpawnerTask extends Task
     /** @var array<class-string, int> */
     private array $entityTypeCounts = [];
     /** @var array<string, int> */
+    private array $mobIdCounts = [];
+    /** @var array<string, int> */
     private array $rareMobCounts = [];
     private int $totalMobs = 0;
     private int $spawnAttempts = 0;
@@ -37,6 +39,7 @@ class SpawnerTask extends Task
     /** @var array<string, int> */
     private array $rejections = [];
     private string $lastRejectionReason = 'no-valid-position';
+    private string $lastSpawnedMobId = '';
 
     public function __construct(\BeeAZ\AZVanillaMobs\Main $plugin)
     {
@@ -95,6 +98,7 @@ class SpawnerTask extends Task
             $worldAttempts = 0;
             $worldSpawns = 0;
             $worldRejections = [];
+            $worldSpawnTypes = [];
             $worldAttemptCap = (int)$profile->get('max-attempts-per-cycle');
             foreach ($players as $player) {
                 for ($attempt = 0; $attempt < (int)$profile->get('attempts-per-player'); ++$attempt) {
@@ -108,6 +112,7 @@ class SpawnerTask extends Task
                         ++$this->lastCycleSpawns;
                         ++$this->successfulSpawns;
                         ++$worldSpawns;
+                        $worldSpawnTypes[$this->lastSpawnedMobId] = ($worldSpawnTypes[$this->lastSpawnedMobId] ?? 0) + 1;
                     } else {
                         ++$this->failedSpawns;
                         $reason = $this->lastRejectionReason;
@@ -124,7 +129,9 @@ class SpawnerTask extends Task
                 $worldSpawns,
                 $worldDespawns,
                 $worldRejections,
-                $worldMilliseconds
+                $worldMilliseconds,
+                $profile->name,
+                $worldSpawnTypes
             );
         }
         $this->lastCycleMilliseconds = max($this->lastCycleMilliseconds, (microtime(true) - $startedAt) * 1000.0);
@@ -135,6 +142,7 @@ class SpawnerTask extends Task
     {
         $this->worldMobCounts = [];
         $this->entityTypeCounts = [];
+        $this->mobIdCounts = [];
         $this->rareMobCounts = [];
         $this->totalMobs = 0;
 
@@ -171,6 +179,8 @@ class SpawnerTask extends Task
                 ++$this->totalMobs;
                 ++$this->worldMobCounts[$worldName];
                 ++$this->entityTypeCounts[$entity::class];
+                $mobId = strtolower(str_replace('minecraft:', '', $entity->getNetworkTypeId()));
+                ++$this->mobIdCounts[$mobId];
                 if ($entity->isRareEncounter()) {
                     ++$this->rareMobCounts[$worldName];
                 }
@@ -185,6 +195,7 @@ class SpawnerTask extends Task
             'total' => $this->totalMobs,
             'worlds' => $this->worldMobCounts,
             'types' => $this->entityTypeCounts,
+            'species' => $this->mobIdCounts,
             'rare' => $this->rareMobCounts,
             'attempts' => $this->spawnAttempts,
             'spawned' => $this->successfulSpawns,
@@ -205,6 +216,7 @@ class SpawnerTask extends Task
 
     private function attemptSpawn(Player $player, string $dimensionType, SpawnProfile $profile): bool
     {
+        $this->lastSpawnedMobId = '';
         $world = $player->getWorld();
         $origin = $player->getPosition();
         $minDistance = (int)$profile->get('min-player-distance');
@@ -478,6 +490,7 @@ class SpawnerTask extends Task
         if ($entity->isRareEncounter()) {
             ++$this->rareMobCounts[$world->getFolderName()];
         }
+        $this->lastSpawnedMobId = strtolower(str_replace('minecraft:', '', $entity->getNetworkTypeId()));
         return true;
     }
 
@@ -556,6 +569,8 @@ class SpawnerTask extends Task
         $damageMultiplier = is_numeric($damageSetting) ? max(1.0, min(3.0, (float)$damageSetting)) : 1.15;
         $entity->setRareEncounter(true, $damageMultiplier);
         $entity->setRareArchetype($archetypeId);
+        $abilities = is_array($archetype['abilities'] ?? null) ? $archetype['abilities'] : [];
+        $entity->setRareAbilities($abilities);
         $entity->setPersistenceRequired(true);
         $bonusSetting = array_key_exists('bonus-drop', $archetype) ? $archetype['bonus-drop'] : ($settings['bonus-drop'] ?? []);
         if ($bonusSetting === false || $bonusSetting === null) {

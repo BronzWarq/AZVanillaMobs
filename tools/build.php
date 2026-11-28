@@ -12,6 +12,12 @@ if (file_exists($output)) unlink($output);
 $phar = new Phar($output);
 $phar->startBuffering();
 foreach (['plugin.yml', 'LICENSE'] as $name) $phar->addFile($root . '/' . $name, $name);
+$pmformsLicense = $root . '/licenses/pmforms.LICENSE';
+if (!is_file($pmformsLicense)) {
+    fwrite(STDERR, "Missing bundled pmforms license: licenses/pmforms.LICENSE\n");
+    exit(1);
+}
+$phar->addFile($pmformsLicense, 'licenses/pmforms.LICENSE');
 foreach (['src', 'resources'] as $directory) {
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/' . $directory, FilesystemIterator::SKIP_DOTS)) as $file) {
         if (!$file->isFile()) continue;

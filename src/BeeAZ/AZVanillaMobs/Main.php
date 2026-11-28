@@ -9,11 +9,13 @@ use pocketmine\world\World;
 use pocketmine\nbt\tag\CompoundTag;
 use pocketmine\entity\EntityFactory;
 use pocketmine\entity\EntityDataHelper;
+use pocketmine\item\StringToItemParser;
 
 class Main extends PluginBase {
     private ?\BeeAZ\AZVanillaMobs\utils\SleepTracker $sleepTracker = null;
     private ?\BeeAZ\AZVanillaMobs\spawner\SpawnerTask $spawnerTask = null;
     private ?\BeeAZ\AZVanillaMobs\utils\SurvivalDataStore $survivalDataStore = null;
+    private int $configurationWarningCount = 0;
 
     protected function onEnable(): void {
         $this->saveDefaultConfig();
@@ -59,59 +61,112 @@ class Main extends PluginBase {
         return $this->survivalDataStore;
     }
 
-    public function validateConfiguration(): void {
+    /** @return array<string, mixed> */
+    public function getDiagnosticsSnapshot(): array {
         $config = $this->getConfig()->getAll();
-        $worlds = $config['worlds'] ?? [];
-        $profiles = $config['spawn-profiles'] ?? [];
-        if (isset($config['world-profiles']) && !is_array($config['world-profiles'])) {
-            $this->getLogger()->warning('Config setting "world-profiles" must be a mapping of world names to profile names.');
+        $configuredWorlds = is_array($config['worlds'] ?? null) ? array_keys($config['worlds']) : [];
+        $loadedWorlds = [];
+        foreach ($this->getServer()->getWorldManager()->getWorlds() as $world) {
+            $loadedWorlds[] = $world->getFolderName();
+        }
+        $missingWorlds = array_values(array_diff(array_map('strval', $configuredWorlds), $loadedWorlds));
+        $profiles = is_array($config['spawn-profiles'] ?? null) ? $config['spawn-profiles'] : [];
+        $enabledRareProfiles = 0;
+        foreach ($profiles as $profile) {
+            if (is_array($profile) && is_array($profile['rare-encounters'] ?? null) && ($profile['rare-encounters']['enabled'] ?? false) === true) {
+                ++$enabledRareProfiles;
+            }
+        }
+        $economy = $this->getServer()->getPluginManager()->getPlugin('EconomyAPI');
+        $rpgMoney = $this->getServer()->getPluginManager()->getPlugin('RPGMoneyBedrock');
+        $store = $this->survivalDataStore;
+        $pendingRewards = $store?->getUnresolvedHuntRewards(100) ?? [];
+        $configurationValid = $this->configurationWarningCount === 0
+            && is_array($config['worlds'] ?? null)
+            && is_array($config['spawn-profiles'] ?? [])
+            && is_numeric($config['global-mob-cap'] ?? null) && (int)$config['global-mob-cap'] > 0
+            && is_numeric($config['per-world-mob-cap'] ?? null) && (int)$config['per-world-mob-cap'] > 0;
+
+        return [
+            'configuration_valid' => $configurationValid,
+            'configuration_warnings' => $this->configurationWarningCount,
+            'configured_worlds' => count($configuredWorlds),
+            'loaded_configured_worlds' => count($configuredWorlds) - count($missingWorlds),
+            'missing_worlds' => $missingWorlds,
+            'spawn_profiles' => count($profiles),
+            'rare_profiles' => $enabledRareProfiles,
+            'global_cap' => is_numeric($config['global-mob-cap'] ?? null) ? (int)$config['global-mob-cap'] : 0,
+            'database_available' => $store?->isAvailable() ?? false,
+            'economy_api' => is_object($economy) && method_exists($economy, 'isEnabled') && $economy->isEnabled(),
+            'rpgmoney' => is_object($rpgMoney) && method_exists($rpgMoney, 'isEnabled') && $rpgMoney->isEnabled(),
+            'pending_rewards' => $store?->countUnresolvedHuntRewards() ?? 0,
+            'pending_reward_rows' => $pendingRewards,
+            'spawner' => $this->getSpawnerStatus(),
+        ];
+    }
+
+    public function validateConfiguration(): void {
+        $this->configurationWarningCount = 0;
+        $config = $this->getConfig()->getAll();
+        $worlds = array_key_exists('worlds', $config) ? $config['worlds'] : [];
+        $profiles = array_key_exists('spawn-profiles', $config) ? $config['spawn-profiles'] : [];
+        if (array_key_exists('world-profiles', $config) && !is_array($config['world-profiles'])) {
+            $this->warnConfiguration('Config setting "world-profiles" must be a mapping of world names to profile names.');
+        } elseif (is_array($config['world-profiles'] ?? null)) {
+            foreach ($config['world-profiles'] as $worldName => $profileName) {
+                if (!is_string($profileName) || trim($profileName) === '') {
+                    $this->warnConfiguration('World profile for "' . (string)$worldName . '" must be a non-empty profile name.');
+                }
+            }
         }
         if (!is_array($worlds)) {
-            $this->getLogger()->warning('Config setting "worlds" must be a mapping; natural spawning is disabled for all worlds.');
+            $this->warnConfiguration('Config setting "worlds" must be a mapping; natural spawning is disabled for all worlds.');
             return;
         }
         foreach ($worlds as $worldName => $entry) {
             if (!is_string($entry) && !is_array($entry)) {
-                $this->getLogger()->warning('Invalid world entry for "' . (string)$worldName . '"; expected a dimension or dimension/profile mapping.');
+                $this->warnConfiguration('Invalid world entry for "' . (string)$worldName . '"; expected a dimension or dimension/profile mapping.');
                 continue;
             }
             if (\BeeAZ\AZVanillaMobs\spawner\SpawnProfile::dimension($entry) === null) {
-                $this->getLogger()->warning('Invalid dimension for world "' . (string)$worldName . '"; use overworld, nether, or the_end.');
+                $this->warnConfiguration('Invalid dimension for world "' . (string)$worldName . '"; use overworld, nether, or the_end.');
             }
             $worldProfiles = $config['world-profiles'] ?? [];
             $profileReference = is_array($entry)
                 ? ($entry['profile'] ?? $entry['spawn-profile'] ?? (is_array($worldProfiles) ? ($worldProfiles[$worldName] ?? 'default') : 'default'))
                 : (is_array($worldProfiles) ? ($worldProfiles[$worldName] ?? 'default') : 'default');
             if (!is_string($profileReference)) {
-                $this->getLogger()->warning('World "' . (string)$worldName . '" has an invalid profile name; default settings will be used.');
+                $this->warnConfiguration('World "' . (string)$worldName . '" has an invalid profile name; default settings will be used.');
                 $profileName = 'default';
             } else {
                 $profileName = trim($profileReference) !== '' ? trim($profileReference) : 'default';
             }
             if ($profileName !== 'default' && (!is_array($profiles) || !isset($profiles[$profileName]) || !is_array($profiles[$profileName]))) {
-                $this->getLogger()->warning('World "' . (string)$worldName . '" refers to missing spawn profile "' . $profileName . '"; default settings will be used.');
+                $this->warnConfiguration('World "' . (string)$worldName . '" refers to missing spawn profile "' . $profileName . '"; default settings will be used.');
             }
         }
         foreach (['global-mob-cap', 'per-world-mob-cap'] as $setting) {
             $value = $config[$setting] ?? null;
-            if (!is_numeric($value) || (int)$value < 1) {
-                $this->getLogger()->warning('Config setting "' . $setting . '" must be a positive integer.');
+            if (!is_numeric($value) || !is_finite((float)$value) || (float)$value < 1 || floor((float)$value) !== (float)$value) {
+                $this->warnConfiguration('Config setting "' . $setting . '" must be a positive integer.');
             }
         }
         $typeLimits = $config['entity-type-limits'] ?? [];
         if (is_array($typeLimits)) {
             foreach ($typeLimits as $mob => $limit) {
                 if (!is_numeric($limit) || !is_finite((float)$limit) || (int)$limit < 0) {
-                    $this->getLogger()->warning('Config setting "entity-type-limits.' . (string)$mob . '" must be a non-negative number.');
+                    $this->warnConfiguration('Config setting "entity-type-limits.' . (string)$mob . '" must be a non-negative number.');
                 }
             }
         } elseif (isset($config['entity-type-limits'])) {
-            $this->getLogger()->warning('Config setting "entity-type-limits" must be a mapping.');
+            $this->warnConfiguration('Config setting "entity-type-limits" must be a mapping.');
         }
-        if (is_array($profiles)) {
+        if (!is_array($profiles)) {
+            $this->warnConfiguration('Config setting "spawn-profiles" must be a mapping.');
+        } else {
             foreach ($profiles as $name => $profile) {
                 if (!is_array($profile)) {
-                    $this->getLogger()->warning('Spawn profile "' . (string)$name . '" must be a mapping.');
+                    $this->warnConfiguration('Spawn profile "' . (string)$name . '" must be a mapping.');
                     continue;
                 }
                 $ranges = [
@@ -125,7 +180,7 @@ class Main extends PluginBase {
                 ];
                 foreach ($ranges as $setting => [$minimum, $maximum]) {
                     if (isset($profile[$setting]) && (!is_numeric($profile[$setting]) || !is_finite((float)$profile[$setting]) || (float)$profile[$setting] < $minimum || (float)$profile[$setting] > $maximum)) {
-                        $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has an out-of-range "' . $setting . '" value; allowed range is ' . $minimum . '..' . $maximum . '.');
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an out-of-range "' . $setting . '" value; allowed range is ' . $minimum . '..' . $maximum . '.');
                     }
                 }
                 if (isset($profile['categories'])) {
@@ -140,80 +195,132 @@ class Main extends PluginBase {
                         }
                     }
                     if ($hasInvalidCategory) {
-                        $this->getLogger()->warning('Spawn profile "' . (string)$name . '" contains an unknown category. Allowed: hostile, passive, aquatic.');
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" contains an unknown category. Allowed: hostile, passive, aquatic.');
                     }
                 }
                 if (is_array($profile['mob-weights'] ?? null)) {
                     foreach ($profile['mob-weights'] as $mob => $weight) {
                         if (!is_numeric($weight) || !is_finite((float)$weight) || (float)$weight < 0.0 || (float)$weight > 1000.0) {
-                            $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has an invalid weight for "' . (string)$mob . '".');
+                            $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an invalid weight for "' . (string)$mob . '".');
+                        }
+                    }
+                } elseif (array_key_exists('mob-weights', $profile)) {
+                    $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "mob-weights" must be a mapping.');
+                }
+                if (array_key_exists('mob-biomes', $profile)) {
+                    if (!is_array($profile['mob-biomes'])) {
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "mob-biomes" must be a mapping.');
+                    } else {
+                        foreach ($profile['mob-biomes'] as $mob => $biomes) {
+                            if (!is_array($biomes) || $biomes === []) {
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has invalid biome rules for mob "' . (string)$mob . '".');
+                                continue;
+                            }
+                            foreach ($biomes as $biome) {
+                                if (!is_string($biome) || trim($biome) === '') {
+                                    $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an invalid biome pattern for mob "' . (string)$mob . '".');
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (array_key_exists('disabled-mobs', $profile)) {
+                    if (!is_array($profile['disabled-mobs'])) {
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "disabled-mobs" must be a list.');
+                    } else {
+                        foreach ($profile['disabled-mobs'] as $mob) {
+                            if (!is_string($mob) || trim($mob) === '') {
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an invalid disabled-mobs entry.');
+                                break;
+                            }
                         }
                     }
                 }
                 if (is_array($profile['mob-conditions'] ?? null)) {
                     foreach ($profile['mob-conditions'] as $mob => $condition) {
                         if (!is_array($condition)) {
-                            $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has invalid mob-conditions.' . (string)$mob . '; expected a mapping.');
+                            $this->warnConfiguration('Spawn profile "' . (string)$name . '" has invalid mob-conditions.' . (string)$mob . '; expected a mapping.');
                             continue;
                         }
                         foreach (['min-light' => [0, 15], 'max-light' => [0, 15], 'min-y' => [-64, 320], 'max-y' => [-64, 320]] as $setting => [$minimum, $maximum]) {
                             if (isset($condition[$setting]) && (!is_numeric($condition[$setting]) || !is_finite((float)$condition[$setting]) || (float)$condition[$setting] < $minimum || (float)$condition[$setting] > $maximum)) {
-                                $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has an invalid mob-conditions.' . (string)$mob . '.' . $setting . ' value; allowed range is ' . $minimum . '..' . $maximum . '.');
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an invalid mob-conditions.' . (string)$mob . '.' . $setting . ' value; allowed range is ' . $minimum . '..' . $maximum . '.');
                             }
                         }
                         if (isset($condition['min-light'], $condition['max-light']) && is_numeric($condition['min-light']) && is_numeric($condition['max-light']) && (int)$condition['min-light'] > (int)$condition['max-light']) {
-                            $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has min-light greater than max-light for mob "' . (string)$mob . '".');
+                            $this->warnConfiguration('Spawn profile "' . (string)$name . '" has min-light greater than max-light for mob "' . (string)$mob . '".');
                         }
                         if (isset($condition['min-y'], $condition['max-y']) && is_numeric($condition['min-y']) && is_numeric($condition['max-y']) && (int)$condition['min-y'] > (int)$condition['max-y']) {
-                            $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has min-y greater than max-y for mob "' . (string)$mob . '".');
+                            $this->warnConfiguration('Spawn profile "' . (string)$name . '" has min-y greater than max-y for mob "' . (string)$mob . '".');
                         }
                         $times = $condition['time'] ?? [];
                         foreach (is_array($times) ? $times : [$times] as $time) {
                             if (!is_string($time) || !in_array(strtolower($time), ['day', 'dawn', 'dusk', 'night'], true)) {
-                                $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has an unknown time condition for mob "' . (string)$mob . '".');
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an unknown time condition for mob "' . (string)$mob . '".');
                                 break;
                             }
                         }
                         $weatherValues = $condition['weather'] ?? [];
                         foreach (is_array($weatherValues) ? $weatherValues : [$weatherValues] as $weather) {
                             if (!is_string($weather) || !in_array(strtolower($weather), ['clear', 'rain', 'thunder'], true)) {
-                                $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has an unknown weather condition for mob "' . (string)$mob . '".');
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an unknown weather condition for mob "' . (string)$mob . '".');
                                 break;
                             }
                         }
                         $groundBlocks = $condition['ground-blocks'] ?? [];
                         foreach (is_array($groundBlocks) ? $groundBlocks : [$groundBlocks] as $block) {
                             if (!is_string($block) || trim($block) === '') {
-                                $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has an invalid ground-blocks entry for mob "' . (string)$mob . '".');
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an invalid ground-blocks entry for mob "' . (string)$mob . '".');
                                 break;
                             }
                         }
                     }
                 } elseif (isset($profile['mob-conditions'])) {
-                    $this->getLogger()->warning('Spawn profile "' . (string)$name . '" setting "mob-conditions" must be a mapping.');
+                    $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "mob-conditions" must be a mapping.');
                 }
-                $rare = $profile['rare-encounters'] ?? null;
+                $rare = array_key_exists('rare-encounters', $profile) ? $profile['rare-encounters'] : null;
+                if (array_key_exists('rare-encounters', $profile) && !is_array($rare)) {
+                    $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "rare-encounters" must be a mapping.');
+                }
                 if (is_array($rare)) {
+                    if (isset($rare['enabled']) && !is_bool($rare['enabled'])) {
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "rare-encounters.enabled" must be true or false.');
+                    }
                     $rareRanges = ['chance' => [0.0, 1.0], 'max-per-world' => [0, 100], 'health-multiplier' => [1.0, 5.0], 'damage-multiplier' => [1.0, 3.0]];
                     foreach ($rareRanges as $setting => [$minimum, $maximum]) {
                         if (isset($rare[$setting]) && (!is_numeric($rare[$setting]) || !is_finite((float)$rare[$setting]) || (float)$rare[$setting] < $minimum || (float)$rare[$setting] > $maximum)) {
-                            $this->getLogger()->warning('Spawn profile "' . (string)$name . '" has an out-of-range rare-encounters.' . $setting . ' value; allowed range is ' . $minimum . '..' . $maximum . '.');
+                            $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an out-of-range rare-encounters.' . $setting . ' value; allowed range is ' . $minimum . '..' . $maximum . '.');
                         }
                     }
                     if (isset($rare['archetypes']) && !is_array($rare['archetypes'])) {
-                        $this->getLogger()->warning('Spawn profile "' . (string)$name . '" setting "rare-encounters.archetypes" must be a mapping.');
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "rare-encounters.archetypes" must be a mapping.');
                     } elseif (is_array($rare['archetypes'] ?? null)) {
                         foreach ($rare['archetypes'] as $archetype => $definition) {
                             if (!is_array($definition)) {
-                                $this->getLogger()->warning('Rare archetype "' . (string)$archetype . '" in profile "' . (string)$name . '" must be a mapping.');
+                                $this->warnConfiguration('Rare archetype "' . (string)$archetype . '" in profile "' . (string)$name . '" must be a mapping.');
                                 continue;
                             }
+                            if (preg_match('/^[a-z0-9_-]{1,32}$/i', (string)$archetype) !== 1) {
+                                $this->warnConfiguration('Rare archetype IDs must contain 1–32 letters, digits, underscores, or hyphens.');
+                            }
                             if (isset($definition['weight']) && (!is_numeric($definition['weight']) || !is_finite((float)$definition['weight']) || (float)$definition['weight'] < 0.0 || (float)$definition['weight'] > 1000.0)) {
-                                $this->getLogger()->warning('Rare archetype "' . (string)$archetype . '" in profile "' . (string)$name . '" has an invalid weight.');
+                                $this->warnConfiguration('Rare archetype "' . (string)$archetype . '" in profile "' . (string)$name . '" has an invalid weight.');
                             }
                             foreach (['health-multiplier' => [1.0, 5.0], 'damage-multiplier' => [1.0, 3.0]] as $setting => [$minimum, $maximum]) {
                                 if (isset($definition[$setting]) && (!is_numeric($definition[$setting]) || !is_finite((float)$definition[$setting]) || (float)$definition[$setting] < $minimum || (float)$definition[$setting] > $maximum)) {
-                                    $this->getLogger()->warning('Rare archetype "' . (string)$archetype . '" in profile "' . (string)$name . '" has an out-of-range "' . $setting . '" value.');
+                                    $this->warnConfiguration('Rare archetype "' . (string)$archetype . '" in profile "' . (string)$name . '" has an out-of-range "' . $setting . '" value.');
+                                }
+                            }
+                            $abilities = $definition['abilities'] ?? [];
+                            if (!is_array($abilities) || !array_is_list($abilities)) {
+                                $this->warnConfiguration('Rare archetype "' . (string)$archetype . '" in profile "' . (string)$name . '" must define abilities as a list.');
+                            } else {
+                                foreach ($abilities as $ability) {
+                                    if (!is_string($ability) || !in_array($ability, ['poison', 'wither', 'heavy_strike', 'life_drain'], true)) {
+                                        $this->warnConfiguration('Rare archetype "' . (string)$archetype . '" in profile "' . (string)$name . '" has an unknown ability.');
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -221,22 +328,83 @@ class Main extends PluginBase {
                 }
             }
         }
-        $bestiary = $config['bestiary'] ?? [];
+        $bestiary = array_key_exists('bestiary', $config) ? $config['bestiary'] : [];
         if (!is_array($bestiary)) {
-            $this->getLogger()->warning('Config setting "bestiary" must be a mapping.');
-        } elseif (isset($bestiary['goals']) && !is_array($bestiary['goals'])) {
-            $this->getLogger()->warning('Config setting "bestiary.goals" must be a mapping.');
-        } elseif (is_array($bestiary['goals'] ?? null)) {
-            foreach ($bestiary['goals'] as $goal => $definition) {
-                if (!is_array($definition) || !is_numeric($definition['target'] ?? null) || (int)$definition['target'] < 1) {
-                    $this->getLogger()->warning('Bestiary goal "' . (string)$goal . '" needs a mapping and a positive target.');
+            $this->warnConfiguration('Config setting "bestiary" must be a mapping.');
+        } else {
+            foreach (['enabled', 'only-natural-kills'] as $setting) {
+                if (array_key_exists($setting, $bestiary) && !is_bool($bestiary[$setting])) {
+                    $this->warnConfiguration('Config setting "bestiary.' . $setting . '" must be true or false.');
+                }
+            }
+            if (array_key_exists('goals', $bestiary) && !is_array($bestiary['goals'])) {
+                $this->warnConfiguration('Config setting "bestiary.goals" must be a mapping.');
+            } elseif (is_array($bestiary['goals'] ?? null)) {
+                foreach ($bestiary['goals'] as $goal => $definition) {
+                    if (!is_string($goal) || preg_match('/^[a-z0-9_-]{1,48}$/i', $goal) !== 1) {
+                        $this->warnConfiguration('Bestiary goal IDs must contain 1–48 letters, digits, underscores, or hyphens.');
+                    }
+                    if (!is_array($definition)) {
+                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" must be a mapping.');
+                        continue;
+                    }
+                    $target = $definition['target'] ?? null;
+                    if (!is_numeric($target) || !is_finite((float)$target) || (float)$target < 1 || (float)$target > 1000000000 || floor((float)$target) !== (float)$target) {
+                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" target must be an integer from 1 to 1000000000.');
+                    }
+                    if (!in_array(strtolower((string)($definition['period'] ?? 'lifetime')), ['lifetime', 'daily', 'weekly'], true)) {
+                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" has an unknown period; use lifetime, daily, or weekly.');
+                    }
+                    if (array_key_exists('mob', $definition) && (!is_string($definition['mob']) || trim($definition['mob']) === '')) {
+                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" mob must be a non-empty entity ID or "*".');
+                    }
+                    if (array_key_exists('biome', $definition) && (!is_string($definition['biome']) || trim($definition['biome']) === '')) {
+                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" biome must be a non-empty biome ID.');
+                    }
+                    if (array_key_exists('rare', $definition) && !is_bool($definition['rare'])) {
+                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" rare must be true or false.');
+                    }
+                    $reward = array_key_exists('reward', $definition) ? $definition['reward'] : [];
+                    if ($reward !== [] && !is_array($reward)) {
+                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" reward must be a mapping.');
+                    } elseif (is_array($reward)) {
+                        if (array_key_exists('money', $reward)) {
+                            $money = $reward['money'];
+                            if (!is_numeric($money) || !is_finite((float)$money) || (float)$money < 0.0 || (float)$money > 1000000000.0 || ((float)$money > 0.0 && round((float)$money, 2) <= 0.0)) {
+                                $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" has an invalid reward.money value.');
+                            }
+                        }
+                        if (array_key_exists('items', $reward)) {
+                            $items = $reward['items'];
+                            if (!is_array($items) || !array_is_list($items)) {
+                                $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" reward.items must be a list.');
+                            } else {
+                                foreach ($items as $itemReward) {
+                                    if (!is_array($itemReward) || !is_string($itemReward['item'] ?? null) || trim($itemReward['item']) === '' || !is_numeric($itemReward['amount'] ?? null)) {
+                                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" contains an invalid item reward entry.');
+                                        break;
+                                    }
+                                    $amount = (float)$itemReward['amount'];
+                                    if (!is_finite($amount) || $amount < 1 || $amount > 2304 || floor($amount) !== $amount || StringToItemParser::getInstance()->parse($itemReward['item']) === null) {
+                                        $this->warnConfiguration('Bestiary goal "' . (string)$goal . '" contains an unknown item or invalid item amount.');
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         $phantomSleep = $config['phantom-sleep'] ?? [];
         if (is_array($phantomSleep) && isset($phantomSleep['nights-without-sleep']) && (!is_numeric($phantomSleep['nights-without-sleep']) || (int)$phantomSleep['nights-without-sleep'] < 1 || (int)$phantomSleep['nights-without-sleep'] > 14)) {
-            $this->getLogger()->warning('Config setting "phantom-sleep.nights-without-sleep" must be an integer from 1 to 14.');
+            $this->warnConfiguration('Config setting "phantom-sleep.nights-without-sleep" must be an integer from 1 to 14.');
         }
+    }
+
+    private function warnConfiguration(string $message): void {
+        ++$this->configurationWarningCount;
+        $this->getLogger()->warning($message);
     }
 
     public array $spawnerLists = [

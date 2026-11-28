@@ -5,9 +5,12 @@ namespace BeeAZ\AZVanillaMobsSmoke;
 
 use BeeAZ\AZVanillaMobs\Main as AZVanillaMobsMain;
 use BeeAZ\AZVanillaMobs\spawner\SpawnProfile;
+use BeeAZ\AZVanillaMobs\utils\SurvivalDataStore;
 use BeeAZ\AZVanillaMobs\entity\nether\MagmaCube;
 use BeeAZ\AZVanillaMobs\entity\overworld\{Cod, Creeper, Drowned, Phantom, Slime, SnowGolem, Villager, Zombie};
 use BeeAZ\AZVanillaMobs\item\FishBucket;
+use BeeAZ\AZVanillaMobs\libs\pmforms\MenuForm;
+use BeeAZ\AZVanillaMobs\libs\pmforms\MenuOption;
 use pocketmine\block\VanillaBlocks;
 use pocketmine\entity\Location;
 use pocketmine\entity\projectile\Snowball;
@@ -56,10 +59,38 @@ final class Smoke extends PluginBase {
             foreach (['azsummon', 'azm', 'azkill', 'azbestiary', 'azhunt'] as $command) {
                 if ($commandMap->getCommand($command) === null) throw new \RuntimeException("Missing command: $command");
             }
+            if ($commandMap->getCommand('azm')->getPermissions() !== ['azvanillamobs.command.admin'] ||
+                $commandMap->getCommand('azbestiary')->getPermissions() !== ['azvanillamobs.command.bestiary']) {
+                throw new \RuntimeException('Admin or bestiary command permissions are incorrect');
+            }
             if ($commandMap->getCommand('summon') instanceof \BeeAZ\AZVanillaMobs\command\SummonCommand) {
                 throw new \RuntimeException('AZVanillaMobs registered its summon command under the shared /summon name');
             }
-            $checks[] = 'plugin command names avoid the shared summon name';
+            $form = new MenuForm('Smoke', 'Menu serialization', [new MenuOption('Check')], static function(Player $player, int $selected): void {});
+            $serializedForm = json_decode(json_encode($form, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+            if (($serializedForm['type'] ?? null) !== 'form' || ($serializedForm['title'] ?? null) !== 'Smoke' || count($serializedForm['buttons'] ?? []) !== 1) {
+                throw new \RuntimeException('Bundled PocketMine form menu did not serialize correctly');
+            }
+            $checks[] = 'plugin command names, permissions, and form serialization';
+
+            $originalConfig = $plugin->getConfig()->getAll();
+            $invalidConfig = $originalConfig;
+            $invalidConfig['bestiary']['goals']['bad/id'] = [
+                'target' => 1,
+                'period' => 'daily',
+                'reward' => ['items' => [['item' => 'not_a_real_item', 'amount' => 1]]],
+            ];
+            $plugin->getConfig()->setAll($invalidConfig);
+            $plugin->validateConfiguration();
+            if ($plugin->getDiagnosticsSnapshot()['configuration_valid'] ?? true) {
+                throw new \RuntimeException('Configuration diagnostics failed to flag an invalid goal ID and item reward');
+            }
+            $plugin->getConfig()->setAll($originalConfig);
+            $plugin->validateConfiguration();
+            if (!($plugin->getDiagnosticsSnapshot()['configuration_valid'] ?? false)) {
+                throw new \RuntimeException('Valid default configuration was reported as invalid');
+            }
+            $checks[] = 'configuration diagnostics validate goal IDs and reward items';
             $plugin->getSleepTracker();
             $profileConfig = $plugin->getConfig()->getAll();
             $survivalProfile = SpawnProfile::resolve($profileConfig, 'world', $profileConfig['worlds']['world']);
@@ -117,6 +148,7 @@ final class Smoke extends PluginBase {
             $rareMob->setPersistenceRequired(true);
             $rareMob->setRareEncounter(true, 2.0);
             $rareMob->setRareArchetype('brute');
+            $rareMob->setRareAbilities(['wither', 'heavy_strike', 'unknown']);
             $rareMob->setRareBonusDrop(['item' => 'emerald', 'amount' => 2, 'chance' => 0.5]);
             $rareMob->setMaxHealth(40);
             $rareMob->setHealth(35);
@@ -124,12 +156,41 @@ final class Smoke extends PluginBase {
             if (!$restoredRareMob->isNaturallySpawned() || !$restoredRareMob->isPersistenceRequired() || !$restoredRareMob->isRareEncounter() ||
                 $restoredRareMob->getMaxHealth() !== 40 || $restoredRareMob->getHealth() !== 35.0 || $restoredRareMob->getAttackDamage() !== 18.0 ||
                 $restoredRareMob->getRareArchetype() !== 'brute' ||
+                $restoredRareMob->getRareAbilities() !== ['wither', 'heavy_strike'] ||
                 $restoredRareMob->getRareBonusDrop() !== ['item' => 'emerald', 'amount' => 2, 'chance' => 0.5]) {
-                throw new \RuntimeException('Natural, persistent, or rare mob NBT state did not round-trip');
+                throw new \RuntimeException('Natural, persistent, rare archetype, ability, or drop state did not round-trip');
             }
             $restoredRareMob->close();
             $rareMob->close();
             $checks[] = 'rare encounter modifiers and entity NBT persistence';
+
+            $abilityAttacker = new Zombie($loc());
+            $abilityTarget = new Zombie($loc(1));
+            $abilityAttacker->setRareEncounter(true);
+            $abilityAttacker->setRareAbilities(['heavy_strike', 'life_drain']);
+            $abilityAttacker->setHealth(5);
+            $abilityEvent = new \pocketmine\event\entity\EntityDamageByEntityEvent(
+                $abilityAttacker,
+                $abilityTarget,
+                \pocketmine\event\entity\EntityDamageEvent::CAUSE_ENTITY_ATTACK,
+                3.0
+            );
+            $abilityAttacker->applyRareAbilitiesAfterMeleeHit($abilityTarget, $abilityEvent);
+            $firstAbilityHealth = $abilityAttacker->getHealth();
+            $firstAbilityMotion = $abilityTarget->getMotion();
+            $abilityAttacker->applyRareAbilitiesAfterMeleeHit($abilityTarget, new \pocketmine\event\entity\EntityDamageByEntityEvent(
+                $abilityAttacker,
+                $abilityTarget,
+                \pocketmine\event\entity\EntityDamageEvent::CAUSE_ENTITY_ATTACK,
+                3.0
+            ));
+            if ($firstAbilityHealth <= 5.0 || $abilityAttacker->getHealth() !== $firstAbilityHealth || $firstAbilityMotion->x <= 0.0 ||
+                $abilityTarget->getMotion()->x !== $firstAbilityMotion->x) {
+                throw new \RuntimeException('Rare melee abilities or their cooldown did not apply correctly');
+            }
+            $abilityTarget->close();
+            $abilityAttacker->close();
+            $checks[] = 'rare melee effects and tick-based cooldown';
 
             $dataStore = $plugin->getSurvivalDataStore();
             if ($dataStore === null || !$dataStore->isAvailable()) throw new \RuntimeException('Persistent survival SQLite store is unavailable');
@@ -144,12 +205,62 @@ final class Smoke extends PluginBase {
             if ($allKills !== 2 || $rareKills !== 1 || $biomeKills !== 2 || !$firstClaim || $secondClaim) {
                 throw new \RuntimeException('UUID bestiary and goal assertion failed: ' . json_encode([$allKills, $rareKills, $biomeKills, $firstClaim, $secondClaim]));
             }
-            $dataStore->recordSpawnCycle('smoke-world', 4, 1, 0, ['smoke-rejection' => 3], 1.5);
-            $telemetry = $dataStore->getSpawnTelemetrySummary('smoke-world');
-            if ($telemetry['attempts'] < 4 || $telemetry['spawned'] < 1 || ($telemetry['rejections']['smoke-rejection'] ?? 0) < 3) {
-                throw new \RuntimeException('Persistent per-world spawn telemetry aggregation failed');
+
+            $yearBoundary = gmmktime(12, 0, 0, 12, 30, 2024);
+            if (SurvivalDataStore::periodId('weekly', $yearBoundary) !== '2025-01' ||
+                SurvivalDataStore::periodId('daily', gmmktime(23, 59, 0, 12, 31, 2024)) !== '2024-12-31' ||
+                SurvivalDataStore::periodId('daily', gmmktime(0, 0, 0, 1, 1, 2025)) !== '2025-01-01') {
+                throw new \RuntimeException('UTC daily or ISO weekly period boundaries are incorrect');
             }
-            $checks[] = 'SQLite spawn telemetry, UUID bestiary, biome goals, and one-time badge claims';
+            $periodGoals = [
+                'smoke_daily_zombie' => ['period' => 'daily', 'mob' => 'zombie', 'biome' => 'plains'],
+                'smoke_weekly_rare' => ['period' => 'weekly', 'mob' => '*', 'rare' => true],
+                'smoke_daily_desert' => ['period' => 'daily', 'mob' => 'zombie', 'biome' => 'desert'],
+                'smoke_daily_skeleton' => ['period' => 'daily', 'mob' => 'skeleton', 'biome' => 'plains'],
+            ];
+            $periodTimestamp = gmmktime(12, 0, 0, 12, 30, 2024);
+            $dataStore->recordPeriodicHuntKill($smokeUuid, 'minecraft:zombie', 'Minecraft:Plains', false, $periodGoals, $periodTimestamp);
+            $dataStore->recordPeriodicHuntKill($smokeUuid, 'zombie', 'plains', true, $periodGoals, $periodTimestamp);
+            if ($dataStore->getPeriodicGoalProgress($smokeUuid, 'smoke_daily_zombie', 'daily', $periodTimestamp) !== 2 ||
+                $dataStore->getPeriodicGoalProgress($smokeUuid, 'smoke_weekly_rare', 'weekly', $periodTimestamp) !== 1 ||
+                $dataStore->getPeriodicGoalProgress($smokeUuid, 'smoke_daily_desert', 'daily', $periodTimestamp) !== 0 ||
+                $dataStore->getPeriodicGoalProgress($smokeUuid, 'smoke_daily_skeleton', 'daily', $periodTimestamp) !== 0) {
+                throw new \RuntimeException('Periodic hunt progress species, biome, or rare filters failed');
+            }
+
+            $rewardPeriod = '2026-11-29';
+            $rewardJson = '{"money":0,"items":[{"id":"emerald","count":1}]}';
+            if (!$dataStore->reserveHuntReward($smokeUuid, 'smoke_daily_reward', $rewardPeriod, $rewardJson) ||
+                $dataStore->reserveHuntReward($smokeUuid, 'smoke_daily_reward', $rewardPeriod, $rewardJson) ||
+                $dataStore->getHuntRewardState($smokeUuid, 'smoke_daily_reward', $rewardPeriod) !== 'reserved' ||
+                !$dataStore->setHuntRewardState($smokeUuid, 'smoke_daily_reward', $rewardPeriod, 'reserved', 'paying') ||
+                !$dataStore->setHuntRewardState($smokeUuid, 'smoke_daily_reward', $rewardPeriod, 'paying', 'uncertain') ||
+                $dataStore->getHuntRewardState($smokeUuid, 'smoke_daily_reward', $rewardPeriod) !== 'uncertain' ||
+                !$dataStore->setHuntRewardState($smokeUuid, 'smoke_daily_reward', $rewardPeriod, 'uncertain', 'paid') ||
+                $dataStore->setHuntRewardState($smokeUuid, 'smoke_daily_reward', $rewardPeriod, 'paid', 'paying') ||
+                $dataStore->reserveHuntReward($smokeUuid, 'smoke_daily_reward', $rewardPeriod, $rewardJson)) {
+                throw new \RuntimeException('Hunt reward claim was not unique or allowed an invalid status transition');
+            }
+            if (!$dataStore->reserveHuntReward($smokeUuid, 'smoke_weekly_reward', '2025-01', $rewardJson) ||
+                !$dataStore->setHuntRewardState($smokeUuid, 'smoke_weekly_reward', '2025-01', 'reserved', 'paying') ||
+                !$dataStore->setHuntRewardState($smokeUuid, 'smoke_weekly_reward', '2025-01', 'paying', 'failed')) {
+                throw new \RuntimeException('Failed hunt reward claims were not recorded');
+            }
+            $pendingReward = array_filter($dataStore->getUnresolvedHuntRewards(100), static fn(array $row): bool =>
+                $row['player_uuid'] === strtolower($smokeUuid) && $row['goal_id'] === 'smoke_weekly_reward' && $row['status'] === 'failed'
+            );
+            if ($pendingReward === [] || !$dataStore->setHuntRewardState($smokeUuid, 'smoke_weekly_reward', '2025-01', 'failed', 'dismissed')) {
+                throw new \RuntimeException('Unresolved reward listing or manual dismissal failed');
+            }
+
+            $dataStore->recordSpawnCycle('smoke-world', 4, 1, 0, ['smoke-rejection' => 3], 1.5, 'smoke-profile', ['minecraft:zombie' => 2]);
+            $telemetry = $dataStore->getSpawnTelemetrySummary('smoke-world');
+            if ($telemetry['attempts'] < 4 || $telemetry['spawned'] < 1 || ($telemetry['rejections']['smoke-rejection'] ?? 0) < 3 ||
+                ($telemetry['spawn_types']['minecraft:zombie'] ?? 0) < 2 ||
+                ($telemetry['spawn_types_by_profile']['smoke-profile']['minecraft:zombie'] ?? 0) < 2) {
+                throw new \RuntimeException('Persistent per-world and per-profile spawn telemetry aggregation failed');
+            }
+            $checks[] = 'SQLite migrations, UUID bestiary, UTC period filters, idempotent reward claims, manual reconciliation, and spawn species telemetry';
 
             $creeper = new Creeper($loc());
             $creeper->onUpdate($server->getTick() + 1);
@@ -220,6 +331,8 @@ final class Smoke extends PluginBase {
             $zombie->setNaturallySpawned(true);
             $zombie->setPersistenceRequired(true);
             $zombie->setRareEncounter(true, 1.5);
+            $zombie->setRareArchetype('smoke_brute');
+            $zombie->setRareAbilities(['poison', 'life_drain']);
             $zombie->setRareBonusDrop(['item' => 'emerald', 'amount' => 2, 'chance' => 0.5]);
             $zombie->setMaxHealth(30);
             $zombie->setHealth(25);
@@ -228,7 +341,9 @@ final class Smoke extends PluginBase {
             $drowned = array_values(array_filter($world->getEntities(), fn($entity) => $entity instanceof Drowned && !$entity->isClosed()));
             if (count($drowned) !== 1 || $drowned[0]->getMaxHealth() !== 30 || $drowned[0]->getHealth() !== 25.0 ||
                 !$drowned[0]->isNaturallySpawned() || !$drowned[0]->isPersistenceRequired() || !$drowned[0]->isRareEncounter() ||
-                $drowned[0]->getRareDamageMultiplier() !== 1.5 || $drowned[0]->getRareBonusDrop() !== ['item' => 'emerald', 'amount' => 2, 'chance' => 0.5]) {
+                $drowned[0]->getRareDamageMultiplier() !== 1.5 || $drowned[0]->getRareArchetype() !== 'smoke_brute' ||
+                $drowned[0]->getRareAbilities() !== ['poison', 'life_drain'] ||
+                $drowned[0]->getRareBonusDrop() !== ['item' => 'emerald', 'amount' => 2, 'chance' => 0.5]) {
                 throw new \RuntimeException('Zombie conversion lost health or rare encounter state');
             }
             $drowned[0]->close();

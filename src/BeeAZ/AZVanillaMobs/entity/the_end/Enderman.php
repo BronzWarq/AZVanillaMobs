@@ -152,6 +152,7 @@ class Enderman extends Monster {
                 if ($minDist < 3.0 && $this->attackDelay <= 0) {
                     $ev = new EntityDamageByEntityEvent($this, $nearest, EntityDamageEvent::CAUSE_ENTITY_ATTACK, $this->getAttackDamage());
                     $nearest->attack($ev);
+                    $this->applyRareAbilitiesAfterMeleeHit($nearest, $ev);
                     $this->attackDelay = 20;
                 } elseif ($minDist > 25.0 && mt_rand(1, 100) <= 20) {
                     $this->teleportNear($playerPos, 3, 2);

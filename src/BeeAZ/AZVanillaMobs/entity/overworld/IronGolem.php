@@ -95,6 +95,7 @@ class IronGolem extends BaseMob {
 
                 $ev = new EntityDamageByEntityEvent($this, $target, EntityDamageEvent::CAUSE_ENTITY_ATTACK, 15.0);
                 $target->attack($ev);
+                $this->applyRareAbilitiesAfterMeleeHit($target, $ev);
 
                 $targetMotion = $target->getMotion();
                 $target->setMotion(new Vector3($targetMotion->x, 0.65, $targetMotion->z));

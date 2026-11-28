@@ -98,6 +98,7 @@ class Phantom extends Monster {
                     
                     $ev = new EntityDamageByEntityEvent($this, $nearest, EntityDamageEvent::CAUSE_ENTITY_ATTACK, $this->getAttackDamage());
                     $nearest->attack($ev);
+                    $this->applyRareAbilitiesAfterMeleeHit($nearest, $ev);
 
                     
                     $this->phantomState = self::STATE_RETREATING;
