@@ -1,8 +1,8 @@
 # 🐾 AZVanillaMobs
 
-Release **1.2.0** targets PocketMine-MP 5.44.x and PHP 8.4; see the [release notes](docs/releases/v1.2.0.md). It adds rare combat abilities, species-level spawn telemetry, daily and weekly hunt goals with guarded rewards, admin diagnostics, and in-game menus. A fresh installation includes default world profiles. Existing `config.yml` files are not overwritten: add your world names to `worlds` and copy any new ability/goal settings you want from the current default config.
+Release **1.3.0** targets PocketMine-MP 5.44.x and PHP 8.4; see the [release notes](docs/releases/v1.3.0.md). It adds five defensive animal species with distinct health and damage, default biome spawns, drops, and spawn eggs. Existing `config.yml` files are not overwritten; the new species receive built-in spawn defaults, and their weights and damage can be adjusted in the configuration.
 
-The plugin uses the standard `EntityDeathEvent` and is compatible with [RPGMoney Bedrock](https://github.com/BronzWarq/RPGMoney) through EconomyAPI for optional hunt-goal money rewards; both economy plugins remain optional for mob spawning. Installing another plugin that registers the same mob types may cause conflicts. Version 1.2.0 passes PHP lint and a runtime smoke scenario on PocketMine-MP 5.44.3; live natural spawn rates, multi-day sleep behavior, trading with real clients, and multiplayer performance need server-specific observation.
+The plugin uses the standard `EntityDeathEvent` and is compatible with [RPGMoney Bedrock](https://github.com/BronzWarq/RPGMoney) through EconomyAPI for optional hunt-goal money rewards; both economy plugins remain optional for mob spawning. Installing another plugin that registers the same mob types may cause conflicts.
 
 Download the PHAR from the [fork's releases](https://github.com/BronzWarq/AZVanillaMobs/releases). To build it yourself, use PHP 8.4 with Phar:
 

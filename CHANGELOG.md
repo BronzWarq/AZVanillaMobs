@@ -1,4 +1,4 @@
-# Unreleased
+# AZVanillaMobs 1.3.0
 
 ## Русский
 
