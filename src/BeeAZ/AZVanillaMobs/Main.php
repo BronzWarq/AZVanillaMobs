@@ -468,6 +468,11 @@ class Main extends PluginBase {
                 'minecraft:mule' => 'mule_spawn_egg',
                 'minecraft:llama' => 'llama_spawn_egg',
                 'minecraft:trader_llama' => 'trader_llama_spawn_egg',
+                'minecraft:polar_bear' => 'polar_bear_spawn_egg',
+                'minecraft:armadillo' => 'armadillo_spawn_egg',
+                'minecraft:rabbit' => 'rabbit_spawn_egg',
+                'minecraft:mooshroom' => 'mooshroom_spawn_egg',
+                'minecraft:parrot' => 'parrot_spawn_egg',
                 'minecraft:fox' => 'fox_spawn_egg',
                 'minecraft:panda' => 'panda_spawn_egg',
                 'minecraft:turtle' => 'turtle_spawn_egg',
@@ -610,6 +615,11 @@ class Main extends PluginBase {
         $register(\BeeAZ\AZVanillaMobs\entity\overworld\Sniffer::class, 'Sniffer', 'minecraft:sniffer', 'overworld_passive');
         $register(\BeeAZ\AZVanillaMobs\entity\overworld\Allay::class, 'Allay', 'minecraft:allay', 'overworld_passive');
         $register(\BeeAZ\AZVanillaMobs\entity\overworld\Bee::class, 'Bee', 'minecraft:bee', 'overworld_passive');
+        $register(\BeeAZ\AZVanillaMobs\entity\overworld\PolarBear::class, 'PolarBear', 'minecraft:polar_bear', 'overworld_passive');
+        $register(\BeeAZ\AZVanillaMobs\entity\overworld\Armadillo::class, 'Armadillo', 'minecraft:armadillo', 'overworld_passive');
+        $register(\BeeAZ\AZVanillaMobs\entity\overworld\Rabbit::class, 'Rabbit', 'minecraft:rabbit', 'overworld_passive');
+        $register(\BeeAZ\AZVanillaMobs\entity\overworld\Mooshroom::class, 'Mooshroom', 'minecraft:mooshroom', 'overworld_passive');
+        $register(\BeeAZ\AZVanillaMobs\entity\overworld\Parrot::class, 'Parrot', 'minecraft:parrot', 'overworld_passive');
         $register(\BeeAZ\AZVanillaMobs\entity\nether\ZombifiedPiglin::class, 'ZombifiedPiglin', 'minecraft:zombie_pigman', 'nether');
         $register(\BeeAZ\AZVanillaMobs\entity\nether\Piglin::class, 'Piglin', 'minecraft:piglin', 'nether');
         $register(\BeeAZ\AZVanillaMobs\entity\nether\PiglinBrute::class, 'PiglinBrute', 'minecraft:piglin_brute', 'nether');

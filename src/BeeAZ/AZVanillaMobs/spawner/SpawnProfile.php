@@ -18,6 +18,11 @@ final class SpawnProfile
         'categories' => ['hostile', 'passive', 'aquatic'],
         'disabled-mobs' => [],
         'mob-weights' => [
+            'polar_bear' => 1.5,
+            'armadillo' => 2.0,
+            'rabbit' => 2.0,
+            'mooshroom' => 0.5,
+            'parrot' => 1.0,
             // These mobs need a structure, raid, or special vanilla trigger.
             'warden' => 0,
             'cavespider' => 0,
@@ -49,6 +54,11 @@ final class SpawnProfile
             'donkey' => ['plains', 'savanna*'],
             'ocelot' => ['jungle', 'bamboo_jungle', 'sparse_jungle'],
             'panda' => ['jungle', 'bamboo_jungle'],
+            'polar_bear' => ['snowy_*', 'frozen_ocean', 'deep_frozen_ocean'],
+            'armadillo' => ['desert', 'savanna*', 'badlands*'],
+            'rabbit' => ['plains', 'desert', 'snowy_*', 'taiga', '*taiga', 'grove'],
+            'mooshroom' => ['mushroom_fields'],
+            'parrot' => ['jungle', 'bamboo_jungle', 'sparse_jungle'],
             'fox' => ['taiga', '*taiga', 'grove', 'snowy_plains'],
             'goat' => ['stony_peaks', 'snowy_slopes', 'frozen_peaks', 'jagged_peaks'],
             'frog' => ['swamp', 'mangrove_swamp'],

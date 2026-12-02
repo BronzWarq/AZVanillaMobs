@@ -54,6 +54,8 @@ The PHAR and its SHA-256 checksum will appear in `dist/`. The original author is
 - Per-world spawn profiles with mob weights, biome restrictions, category controls, and spawn caps
 - Bounded spawn attempts that use only already-loaded chunks
 - Optional rare hostile encounters with persistent health/damage settings and bonus drops
+- Five neutral animals with distinct health and stronger defensive attacks: polar bear, armadillo, rabbit, mooshroom, and parrot
+- New wildlife spawns by default in matching biomes; per-profile weights let admins tune or disable each species
 - Weighted rare archetypes with separate names, stats, and bonus drops
 - Configurable rare melee abilities: poison, wither, knockback, and life drain
 - Per-mob spawn conditions for time, light level, height, weather, and supporting terrain
@@ -79,6 +81,7 @@ The PHAR and its SHA-256 checksum will appear in `dist/`. The original author is
 - Vanilla loot tables
 - XP drops
 - Cooked drops from fire deaths
+- New wildlife retaliates only after a player attacks; species-specific HP and damage can be tuned in `combat-damage`
 
 ## 🐴 Interactive Mobs
 - Rideable mobs support
@@ -94,7 +97,7 @@ The PHAR and its SHA-256 checksum will appear in `dist/`. The original author is
 # 📦 Included Entities
 
 ## 🌳 Overworld
-Zombie, Skeleton, Creeper, Spider, Cave Spider, Phantom, Villager, Iron Golem, Snow Golem, Fish, Axolotl, Bee, Camel, Frog, Sniffer, Allay, and many more.
+Zombie, Skeleton, Creeper, Spider, Cave Spider, Phantom, Villager, Iron Golem, Snow Golem, Fish, Axolotl, Bee, Camel, Frog, Sniffer, Allay, Polar Bear, Armadillo, Rabbit, Mooshroom, Parrot, and many more.
 
 ## 🔥 Nether
 Piglin, Piglin Brute, Blaze, Ghast, Hoglin, Zoglin, Magma Cube, Wither Skeleton, Strider, and more.
@@ -102,7 +105,7 @@ Piglin, Piglin Brute, Blaze, Ghast, Hoglin, Zoglin, Magma Cube, Wither Skeleton,
 ## 🟣 The End
 Enderman, Shulker, Endermite, Ender Dragon.
 
-> Includes 65+ vanilla entities and projectiles.
+> Includes 70+ vanilla entity types and projectiles.
 
 ---
 

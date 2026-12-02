@@ -1,3 +1,15 @@
+# Unreleased
+
+## Русский
+
+- Добавлены нейтральные белый медведь, броненосец, кролик, муухомор и попугай. Каждый вид получил отдельные HP и урон, биомы и вес спавна по умолчанию, добычу и яйцо призыва; животные отвечают атакой только после нападения игрока.
+- Частоты новых видов можно настроить в весах профиля, а урон — через `combat-damage`; значения по умолчанию работают и со старыми конфигурациями.
+
+## English
+
+- Add neutral polar bears, armadillos, rabbits, mooshrooms, and parrots with species-specific health and damage, default biome spawn weights, drops, and spawn eggs. They retaliate only after a player attacks them.
+- Allow admins to tune spawn weights per profile and melee damage through `combat-damage`; fallback defaults also apply to existing configurations.
+
 # AZVanillaMobs 1.2.0
 
 ## Русский

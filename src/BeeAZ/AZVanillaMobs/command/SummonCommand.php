@@ -87,6 +87,7 @@ class SummonCommand extends Command implements PluginOwned {
             \BeeAZ\AZVanillaMobs\entity\overworld\Allay::class,
             \BeeAZ\AZVanillaMobs\entity\overworld\Bat::class,
             \BeeAZ\AZVanillaMobs\entity\overworld\Bee::class,
+            \BeeAZ\AZVanillaMobs\entity\overworld\Parrot::class,
             \BeeAZ\AZVanillaMobs\entity\overworld\Phantom::class,
             \BeeAZ\AZVanillaMobs\entity\nether\Ghast::class,
             \BeeAZ\AZVanillaMobs\entity\nether\Blaze::class,

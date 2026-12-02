@@ -14,7 +14,12 @@ global-mob-cap: 200
 
 # Optional melee damage overrides. Omit a mob to use its built-in value.
 # Example: zombie: 3, irongolem: 15 (keys are lowercase class names).
-combat-damage: {}
+combat-damage:
+  polar_bear: 5.0
+  armadillo: 3.5
+  rabbit: 3.0
+  mooshroom: 4.0
+  parrot: 3.5
 
 # Cap for maximum mobs allowed per world
 per-world-mob-cap: 70
@@ -37,6 +42,7 @@ spawn-profiles:
     natural-hostile-despawn-distance: 128
     categories: [hostile, passive, aquatic]
     disabled-mobs: []
+    # These animals already spawn by default; change weights or set one to 0 to disable it.
     mob-weights:
       zombie: 10
       skeleton: 10
@@ -59,12 +65,22 @@ spawn-profiles:
       wanderingtrader: 0
       allay: 0
       sniffer: 0
+      polar_bear: 1.5
+      armadillo: 2
+      rabbit: 2
+      mooshroom: 0.5
+      parrot: 1
     mob-biomes:
       husk: [desert, "badlands*"]
       stray: ["snowy_*", "frozen_*", ice_spikes, grove, jagged_peaks]
       camel: [desert]
       ocelot: [jungle, bamboo_jungle, sparse_jungle]
       panda: [jungle, bamboo_jungle]
+      polar_bear: [snowy_*, frozen_ocean, deep_frozen_ocean]
+      armadillo: [desert, savanna*, badlands*]
+      rabbit: [plains, desert, snowy_*, taiga, "*taiga", grove]
+      mooshroom: [mushroom_fields]
+      parrot: [jungle, bamboo_jungle, sparse_jungle]
       fox: [taiga, "*taiga", grove, snowy_plains]
       goat: [stony_peaks, snowy_slopes, frozen_peaks, jagged_peaks]
       frog: [swamp, mangrove_swamp]

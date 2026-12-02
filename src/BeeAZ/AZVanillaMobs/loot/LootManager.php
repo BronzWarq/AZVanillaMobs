@@ -104,6 +104,31 @@ class LootManager implements Listener {
                 $count = mt_rand(0, 2);
                 if ($count > 0) $drops[] = $this->getItem("feather", $count);
                 break;
+            case 'minecraft:polar_bear':
+                $count = mt_rand(0, 2);
+                if ($count > 0) {
+                    $fish = mt_rand(0, 1) === 0 ? 'raw_cod' : 'raw_salmon';
+                    $drops[] = $this->getItem($fish, $count);
+                }
+                break;
+            case 'minecraft:armadillo':
+                if (mt_rand(1, 3) === 1) $drops[] = $this->getItem('armadillo_scute');
+                break;
+            case 'minecraft:rabbit':
+                $name = $entity->isOnFire() ? 'cooked_rabbit' : 'raw_rabbit';
+                $drops[] = $this->getItem($name, mt_rand(1, 2));
+                if (mt_rand(1, 2) === 1) $drops[] = $this->getItem('rabbit_hide');
+                if (mt_rand(1, 10) === 1) $drops[] = $this->getItem('rabbit_foot');
+                break;
+            case 'minecraft:mooshroom':
+                $name = $entity->isOnFire() ? 'cooked_beef' : 'raw_beef';
+                $drops[] = $this->getItem($name, mt_rand(1, 3));
+                $mushroom = mt_rand(0, 1) === 0 ? 'red_mushroom' : 'brown_mushroom';
+                if (mt_rand(0, 2) === 0) $drops[] = $this->getItem($mushroom, mt_rand(1, 2));
+                break;
+            case 'minecraft:parrot':
+                $drops[] = $this->getItem('feather', mt_rand(1, 2));
+                break;
             case 'minecraft:enderman':
                 if (mt_rand(0, 1) === 1) $drops[] = $this->getItem("ender_pearl");
                 break;
