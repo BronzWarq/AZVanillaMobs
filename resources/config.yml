@@ -70,6 +70,80 @@ spawn-profiles:
       rabbit: 2
       mooshroom: 0.5
       parrot: 1
+    # These caps are per world and include adults, babies, and bred animals.
+    mob-limits:
+      cow: 20
+      pig: 20
+      sheep: 24
+      chicken: 32
+      horse: 12
+      donkey: 10
+      mule: 10
+      llama: 12
+      traderllama: 8
+      wolf: 16
+      cat: 12
+      ocelot: 8
+      panda: 8
+      fox: 12
+      goat: 12
+      camel: 10
+      sniffer: 6
+      bee: 20
+      turtle: 12
+      axolotl: 12
+      frog: 12
+      polar_bear: 8
+      armadillo: 12
+      rabbit: 24
+      mooshroom: 8
+      parrot: 16
+    # Natural spawn group sizes. Values are [minimum, maximum], up to 8.
+    group-sizes:
+      cow: [2, 4]
+      pig: [2, 4]
+      sheep: [2, 4]
+      chicken: [3, 5]
+      horse: [2, 4]
+      donkey: [2, 3]
+      llama: [2, 4]
+      traderllama: [1, 2]
+      wolf: [2, 4]
+      cat: [1, 2]
+      ocelot: [1, 2]
+      panda: [2, 3]
+      fox: [2, 3]
+      goat: [2, 3]
+      camel: [2, 3]
+      sniffer: [1, 2]
+      polar_bear: [2, 3]
+      armadillo: [2, 3]
+      rabbit: [2, 4]
+      mooshroom: [2, 3]
+      parrot: [2, 3]
+    # Chance for each group follower to spawn as a baby (0.0..1.0).
+    baby-chances:
+      cow: 0.15
+      pig: 0.15
+      sheep: 0.15
+      chicken: 0.2
+      horse: 0.1
+      donkey: 0.1
+      llama: 0.1
+      traderllama: 0.1
+      wolf: 0.1
+      cat: 0.1
+      ocelot: 0.1
+      panda: 0.15
+      fox: 0.15
+      goat: 0.15
+      camel: 0.1
+      sniffer: 0.1
+      polar_bear: 0.15
+      armadillo: 0.15
+      rabbit: 0.2
+      mooshroom: 0.15
+      parrot: 0.15
     mob-biomes:
       husk: [desert, "badlands*"]
       stray: ["snowy_*", "frozen_*", ice_spikes, grove, jagged_peaks]
@@ -133,6 +207,77 @@ spawn-profiles:
     categories: [hostile, passive, aquatic]
     disabled-mobs: []
     mob-weights: {}
+    mob-limits:
+      cow: 10
+      pig: 10
+      sheep: 12
+      chicken: 16
+      horse: 6
+      donkey: 5
+      mule: 5
+      llama: 6
+      traderllama: 4
+      wolf: 8
+      cat: 6
+      ocelot: 4
+      panda: 4
+      fox: 6
+      goat: 6
+      camel: 5
+      sniffer: 3
+      bee: 10
+      turtle: 6
+      axolotl: 6
+      frog: 6
+      polar_bear: 4
+      armadillo: 6
+      rabbit: 12
+      mooshroom: 4
+      parrot: 8
+    group-sizes:
+      cow: [2, 3]
+      pig: [2, 3]
+      sheep: [2, 3]
+      chicken: [2, 4]
+      horse: [2, 3]
+      donkey: [1, 2]
+      llama: [2, 3]
+      traderllama: [1, 1]
+      wolf: [2, 3]
+      cat: [1, 1]
+      ocelot: [1, 1]
+      panda: [2, 2]
+      fox: [2, 2]
+      goat: [2, 2]
+      camel: [2, 2]
+      sniffer: [1, 1]
+      polar_bear: [2, 2]
+      armadillo: [2, 2]
+      rabbit: [2, 3]
+      mooshroom: [2, 2]
+      parrot: [2, 2]
+    baby-chances:
+      cow: 0.1
+      pig: 0.1
+      sheep: 0.1
+      chicken: 0.15
+      horse: 0.05
+      donkey: 0.05
+      llama: 0.05
+      traderllama: 0.05
+      wolf: 0.05
+      cat: 0.05
+      ocelot: 0.05
+      panda: 0.1
+      fox: 0.1
+      goat: 0.1
+      camel: 0.05
+      sniffer: 0.05
+      polar_bear: 0.1
+      armadillo: 0.1
+      rabbit: 0.15
+      mooshroom: 0.1
+      parrot: 0.1
     mob-biomes: {}
     mob-conditions: {}
     rare-encounters:
@@ -197,6 +342,11 @@ entity-type-limits:
   cat: 15
   ocelot: 10
   panda: 10
+  polar_bear: 12
+  armadillo: 16
+  rabbit: 30
+  mooshroom: 12
+  parrot: 20
   fox: 15
   goat: 15
   bat: 20

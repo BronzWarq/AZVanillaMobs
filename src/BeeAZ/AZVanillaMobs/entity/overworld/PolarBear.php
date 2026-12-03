@@ -6,9 +6,11 @@ namespace BeeAZ\AZVanillaMobs\entity\overworld;
 
 use BeeAZ\AZVanillaMobs\entity\DefensiveAnimal;
 use pocketmine\item\Item;
+use pocketmine\item\VanillaItems;
 
 class PolarBear extends DefensiveAnimal
 {
+    protected const PROTECTS_YOUNG = true;
     protected const MOB_NAME = 'polar_bear';
     protected const MAX_HEALTH = 36;
     protected const ATTACK_DAMAGE = 5.0;
@@ -23,6 +25,9 @@ class PolarBear extends DefensiveAnimal
 
     public function isBreedingItem(Item $item): bool
     {
-        return false;
+        return $item->equals(VanillaItems::RAW_FISH(), false, false)
+            || $item->equals(VanillaItems::RAW_SALMON(), false, false)
+            || $item->equals(VanillaItems::CLOWNFISH(), false, false)
+            || $item->equals(VanillaItems::PUFFERFISH(), false, false);
     }
 }

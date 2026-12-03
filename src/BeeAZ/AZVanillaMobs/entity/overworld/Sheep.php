@@ -31,6 +31,10 @@ class Sheep extends Animal {
         return VanillaItems::WHEAT();
     }
 
+    public function isBreedingItem(Item $item): bool {
+        return $item->equals($this->getBreedingItem(), false, false);
+    }
+
     protected function initEntity(CompoundTag $nbt): void {
         parent::initEntity($nbt);
 

@@ -10,6 +10,7 @@ use pocketmine\world\Position;
 use pocketmine\world\World;
 use pocketmine\entity\Location;
 use BeeAZ\AZVanillaMobs\entity\BaseMob;
+use BeeAZ\AZVanillaMobs\entity\Animal;
 use BeeAZ\AZVanillaMobs\entity\Monster;
 use pocketmine\player\Player;
 
@@ -20,6 +21,8 @@ class SpawnerTask extends Task
     private \BeeAZ\AZVanillaMobs\Main $plugin;
     /** @var array<string, int> */
     private array $worldMobCounts = [];
+    /** @var array<string, array<string, int>> Counts by the profile/config mob name. */
+    private array $worldSpeciesCounts = [];
     /** @var array<class-string, int> */
     private array $entityTypeCounts = [];
     /** @var array<string, int> */
@@ -40,6 +43,7 @@ class SpawnerTask extends Task
     private array $rejections = [];
     private string $lastRejectionReason = 'no-valid-position';
     private string $lastSpawnedMobId = '';
+    private int $lastSpawnedCount = 0;
 
     public function __construct(\BeeAZ\AZVanillaMobs\Main $plugin)
     {
@@ -109,10 +113,10 @@ class SpawnerTask extends Task
                     ++$this->lastCycleAttempts;
                     ++$this->spawnAttempts;
                     if ($this->attemptSpawn($player, $dimension, $profile)) {
-                        ++$this->lastCycleSpawns;
-                        ++$this->successfulSpawns;
-                        ++$worldSpawns;
-                        $worldSpawnTypes[$this->lastSpawnedMobId] = ($worldSpawnTypes[$this->lastSpawnedMobId] ?? 0) + 1;
+                        $this->lastCycleSpawns += $this->lastSpawnedCount;
+                        $this->successfulSpawns += $this->lastSpawnedCount;
+                        $worldSpawns += $this->lastSpawnedCount;
+                        $worldSpawnTypes[$this->lastSpawnedMobId] = ($worldSpawnTypes[$this->lastSpawnedMobId] ?? 0) + $this->lastSpawnedCount;
                     } else {
                         ++$this->failedSpawns;
                         $reason = $this->lastRejectionReason;
@@ -141,6 +145,7 @@ class SpawnerTask extends Task
     private function refreshPopulationSnapshot(array $config, array $worldsConfig): void
     {
         $this->worldMobCounts = [];
+        $this->worldSpeciesCounts = [];
         $this->entityTypeCounts = [];
         $this->mobIdCounts = [];
         $this->rareMobCounts = [];
@@ -181,6 +186,8 @@ class SpawnerTask extends Task
                 ++$this->entityTypeCounts[$entity::class];
                 $mobId = strtolower(str_replace('minecraft:', '', $entity->getNetworkTypeId()));
                 ++$this->mobIdCounts[$mobId];
+                $profileMobName = $this->shortMobName($entity::class);
+                $this->worldSpeciesCounts[$worldName][$profileMobName] = ($this->worldSpeciesCounts[$worldName][$profileMobName] ?? 0) + 1;
                 if ($entity->isRareEncounter()) {
                     ++$this->rareMobCounts[$worldName];
                 }
@@ -217,6 +224,7 @@ class SpawnerTask extends Task
     private function attemptSpawn(Player $player, string $dimensionType, SpawnProfile $profile): bool
     {
         $this->lastSpawnedMobId = '';
+        $this->lastSpawnedCount = 0;
         $world = $player->getWorld();
         $origin = $player->getPosition();
         $minDistance = (int)$profile->get('min-player-distance');
@@ -360,7 +368,9 @@ class SpawnerTask extends Task
             $entityLimits = [];
         }
         $typeLimitRejected = false;
+        $profileLimitRejected = false;
         $conditionRejected = false;
+        $worldName = $world->getFolderName();
         $time = $world->getTimeOfDay();
         $isNight = $time >= World::TIME_NIGHT && $time < World::TIME_SUNRISE;
         $sleepRules = $this->plugin->getConfig()->get('phantom-sleep', []);
@@ -373,8 +383,14 @@ class SpawnerTask extends Task
             if ($class === \BeeAZ\AZVanillaMobs\entity\nether\Strider::class && $netherLavaSurfaceY === null) {
                 continue;
             }
-            if (isset($entityLimits[$mobName]) && is_numeric($entityLimits[$mobName]) && ($this->entityTypeCounts[$class] ?? 0) >= max(0, (int)$entityLimits[$mobName])) {
+            $entityTypeLimit = SpawnProfile::mobSetting($entityLimits, $mobName);
+            if (is_numeric($entityTypeLimit) && ($this->entityTypeCounts[$class] ?? 0) >= max(0, (int)$entityTypeLimit)) {
                 $typeLimitRejected = true;
+                continue;
+            }
+            $profileMobLimit = $profile->mobLimit($mobName);
+            if ($profileMobLimit !== null && ($this->worldSpeciesCounts[$worldName][$mobName] ?? 0) >= $profileMobLimit) {
+                $profileLimitRejected = true;
                 continue;
             }
             if ($profile->weight($mobName) <= 0 || !$profile->allowsBiome($mobName, $biomeName)) {
@@ -421,7 +437,7 @@ class SpawnerTask extends Task
         }
 
         if ($weightedCandidates === []) {
-            return $this->reject($typeLimitRejected ? 'entity-type-cap' : ($conditionRejected ? 'no-mobs-match-spawn-conditions' : 'no-mobs-match-world-rules'));
+            return $this->reject($typeLimitRejected ? 'entity-type-cap' : ($profileLimitRejected ? 'profile-mob-cap' : ($conditionRejected ? 'no-mobs-match-spawn-conditions' : 'no-mobs-match-world-rules')));
         }
         $class = $this->chooseWeighted($weightedCandidates);
         if ($class === null) {
@@ -483,15 +499,137 @@ class SpawnerTask extends Task
         $entity->setNaturallySpawned(true);
         $this->applyRareEncounter($entity, $profile, $world->getFolderName());
         $entity->spawnToAll();
-
-        ++$this->totalMobs;
-        ++$this->worldMobCounts[$world->getFolderName()];
-        ++$this->entityTypeCounts[$class];
-        if ($entity->isRareEncounter()) {
-            ++$this->rareMobCounts[$world->getFolderName()];
-        }
         $this->lastSpawnedMobId = strtolower(str_replace('minecraft:', '', $entity->getNetworkTypeId()));
+        $this->lastSpawnedCount = 1;
+        $this->recordSpawnedMob($entity);
+
+        $groupSize = $entity instanceof Animal ? $profile->groupSize($mobName) : 1;
+        $config = $this->plugin->getConfig()->getAll();
+        $globalCap = is_numeric($config['global-mob-cap'] ?? null) ? max(1, (int)$config['global-mob-cap']) : 200;
+        $worldCap = (int)$profile->get('per-world-mob-cap');
+        $entityLimits = is_array($config['entity-type-limits'] ?? null) ? $config['entity-type-limits'] : [];
+        $babyChance = $profile->babyChance($mobName);
+        for ($member = 1; $member < $groupSize; ++$member) {
+            if ($this->hasReachedSpawnCaps($class, $mobName, $worldName, $profile, $globalCap, $worldCap, $entityLimits)) {
+                break;
+            }
+            $herdPosition = $this->findHerdPosition($world, $x, $z, $minDistance, $mobName, $profile);
+            if ($herdPosition === null) {
+                break;
+            }
+            try {
+                $herdMember = new $class(Location::fromObject($herdPosition, $world, mt_rand(0, 360), 0));
+            } catch (\Throwable $error) {
+                $this->plugin->getLogger()->debug('Natural group spawn construction failed for ' . $class . ': ' . $error->getMessage());
+                continue;
+            }
+            if (!$herdMember instanceof BaseMob) {
+                $herdMember->close();
+                continue;
+            }
+            if ($herdMember instanceof Animal && ($babyChance >= 1.0 || ($babyChance > 0.0 && mt_rand() / mt_getrandmax() < $babyChance))) {
+                $herdMember->setAge(-24000);
+            }
+            $herdMember->setNaturallySpawned(true);
+            $herdMember->spawnToAll();
+            $this->recordSpawnedMob($herdMember);
+            ++$this->lastSpawnedCount;
+        }
         return true;
+    }
+
+    private function recordSpawnedMob(BaseMob $entity): void
+    {
+        $worldName = $entity->getWorld()->getFolderName();
+        $class = $entity::class;
+        $mobId = strtolower(str_replace('minecraft:', '', $entity->getNetworkTypeId()));
+        ++$this->totalMobs;
+        ++$this->worldMobCounts[$worldName];
+        ++$this->entityTypeCounts[$class];
+        ++$this->mobIdCounts[$mobId];
+        $profileMobName = $this->shortMobName($class);
+        $this->worldSpeciesCounts[$worldName][$profileMobName] = ($this->worldSpeciesCounts[$worldName][$profileMobName] ?? 0) + 1;
+        if ($entity->isRareEncounter()) {
+            ++$this->rareMobCounts[$worldName];
+        }
+    }
+
+    /** @param array<string, mixed> $entityLimits */
+    private function hasReachedSpawnCaps(string $class, string $mobName, string $worldName, SpawnProfile $profile, int $globalCap, int $worldCap, array $entityLimits): bool
+    {
+        if ($this->totalMobs >= $globalCap || ($this->worldMobCounts[$worldName] ?? 0) >= $worldCap) {
+            return true;
+        }
+        $profileLimit = $profile->mobLimit($mobName);
+        if ($profileLimit !== null && ($this->worldSpeciesCounts[$worldName][$mobName] ?? 0) >= $profileLimit) {
+            return true;
+        }
+        $entityTypeLimit = SpawnProfile::mobSetting($entityLimits, $mobName);
+        return is_numeric($entityTypeLimit) && ($this->entityTypeCounts[$class] ?? 0) >= max(0, (int)$entityTypeLimit);
+    }
+
+    private function findHerdPosition(World $world, int $originX, int $originZ, int $minPlayerDistance, string $mobName, SpawnProfile $profile): ?Position
+    {
+        $minDistanceSquared = $minPlayerDistance * $minPlayerDistance;
+        for ($attempt = 0; $attempt < 12; ++$attempt) {
+            $angle = mt_rand(0, 35999) / 100;
+            $distance = mt_rand(2, 6);
+            $x = $originX + (int)round(cos(deg2rad($angle)) * $distance);
+            $z = $originZ + (int)round(sin(deg2rad($angle)) * $distance);
+            $chunkX = $x >> 4;
+            $chunkZ = $z >> 4;
+            if (!$world->isChunkGenerated($chunkX, $chunkZ) || !$world->isChunkLoaded($chunkX, $chunkZ)) {
+                continue;
+            }
+            $topY = $world->getHighestBlockAt($x, $z);
+            if ($topY === null) {
+                continue;
+            }
+            $ground = $world->getBlockAt($x, $topY, $z);
+            $spawnY = $topY + 1;
+            $feet = $world->getBlockAt($x, $spawnY, $z);
+            $head = $world->getBlockAt($x, $spawnY + 1, $z);
+            if (!$ground->isSolid() || $ground instanceof \pocketmine\block\Water || $ground instanceof \pocketmine\block\Lava
+                || !$feet->isTransparent() || !$head->isTransparent() || $feet instanceof \pocketmine\block\Lava || $head instanceof \pocketmine\block\Lava) {
+                continue;
+            }
+            $biomeName = SpawnProfile::normalizeBiome($world->getBiome($x, $topY, $z)->getName());
+            if (!$profile->allowsBiome($mobName, $biomeName)) {
+                continue;
+            }
+            $timeOfDay = (($world->getTimeOfDay() % 24000) + 24000) % 24000;
+            $timeBand = match (true) {
+                $timeOfDay >= 23000 => 'dawn',
+                $timeOfDay < 12000 => 'day',
+                $timeOfDay < 13000 => 'dusk',
+                default => 'night',
+            };
+            $isThundering = \BeeAZ\AZVanillaMobs\listener\EventListener::isWorldThundering($world);
+            $isRaining = \BeeAZ\AZVanillaMobs\listener\EventListener::isWorldRaining($world);
+            $conditions = [
+                'time' => $timeBand,
+                'light' => $world->getBlockLightAt($x, $spawnY, $z),
+                'y' => $spawnY,
+                'weather' => $isThundering ? 'thunder' : ($isRaining ? 'rain' : 'clear'),
+                'ground' => $ground->getName(),
+            ];
+            if (!$profile->allowsSpawnConditions($mobName, $conditions)) {
+                continue;
+            }
+            $position = new Position($x + 0.5, $spawnY, $z + 0.5, $world);
+            $tooClose = false;
+            foreach ($world->getPlayers() as $nearbyPlayer) {
+                if ($nearbyPlayer->getPosition()->distanceSquared($position) < $minDistanceSquared) {
+                    $tooClose = true;
+                    break;
+                }
+            }
+            if ($tooClose) {
+                continue;
+            }
+            return $position;
+        }
+        return null;
     }
 
     private function isSafeNetherPosition(World $world, int $x, int $y, int $z): bool

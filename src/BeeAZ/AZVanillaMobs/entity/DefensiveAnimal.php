@@ -14,6 +14,7 @@ use pocketmine\network\mcpe\protocol\AnimatePacket;
 /** Neutral wildlife that fights back only after a player attacks it. */
 abstract class DefensiveAnimal extends Animal
 {
+    protected const PROTECTS_YOUNG = false;
     protected const MOB_NAME = '';
     protected const MAX_HEALTH = 20;
     protected const ATTACK_DAMAGE = 3.5;
@@ -50,6 +51,30 @@ abstract class DefensiveAnimal extends Animal
         return new EntitySizeInfo(static::HEIGHT, static::WIDTH);
     }
 
+    protected function canRetaliateAgainst(Player $attacker): bool
+    {
+        return $this->age >= 0 && !$attacker->isCreative() && !$attacker->isSpectator();
+    }
+
+    /** Adults defend nearby young of their own species from approaching players. */
+    protected function findThreatToYoung(): ?Player
+    {
+        if (!static::PROTECTS_YOUNG || $this->age < 0) {
+            return null;
+        }
+        foreach ($this->getWorld()->getNearbyEntities($this->getBoundingBox()->expandedCopy(16, 8, 16)) as $entity) {
+            if ($entity === $this || !($entity instanceof self) || get_class($entity) !== static::class || $entity->age >= 0) {
+                continue;
+            }
+            foreach ($this->getWorld()->getPlayers() as $player) {
+                if ($this->canRetaliateAgainst($player) && $entity->getPosition()->distanceSquared($player->getPosition()) <= 49) {
+                    return $player;
+                }
+            }
+        }
+        return null;
+    }
+
     public function attack(EntityDamageEvent $source): void
     {
         parent::attack($source);
@@ -61,7 +86,7 @@ abstract class DefensiveAnimal extends Animal
         if ($damager instanceof Projectile) {
             $damager = $damager->getOwningEntity();
         }
-        if (!($damager instanceof Player) || $damager->isCreative() || $damager->isSpectator()) {
+        if (!($damager instanceof Player) || !$this->canRetaliateAgainst($damager)) {
             return;
         }
 
@@ -72,11 +97,23 @@ abstract class DefensiveAnimal extends Animal
 
     protected function calculateAI(): void
     {
+        $youngThreat = $this->findThreatToYoung();
+        if ($youngThreat !== null) {
+            $this->targetEntity = $youngThreat;
+            $this->retaliationTicks = max($this->retaliationTicks, 160);
+        }
+
+        $target = $this->targetEntity;
+        if ($target instanceof Player && (!$target->isOnline() || !$target->isAlive() || $target->isClosed() || $target->getWorld() !== $this->getWorld())) {
+            $this->targetEntity = null;
+            $this->retaliationTicks = 0;
+        }
+
         $this->retaliationAttackCooldownTicks = max(0, $this->retaliationAttackCooldownTicks - $this->getAIUpdateInterval());
 
         $target = $this->targetEntity;
         if ($this->retaliationTicks > 0 && $target instanceof Player && $target->isAlive() && !$target->isClosed()
-            && !$target->isCreative() && !$target->isSpectator()) {
+            && $this->canRetaliateAgainst($target)) {
             $this->retaliationTicks = max(0, $this->retaliationTicks - $this->getAIUpdateInterval());
             $this->targetPosition = clone $target->getLocation();
 

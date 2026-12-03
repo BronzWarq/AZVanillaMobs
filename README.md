@@ -2,6 +2,8 @@
 
 Release **1.3.0** targets PocketMine-MP 5.44.x and PHP 8.4; see the [release notes](docs/releases/v1.3.0.md). It adds five defensive animal species with distinct health and damage, default biome spawns, drops, and spawn eggs. Existing `config.yml` files are not overwritten; the new species receive built-in spawn defaults, and their weights and damage can be adjusted in the configuration.
 
+The current unreleased development adds unique animal behaviour, correct food-based breeding for breedable species, baby growth, and natural herds. Profile settings cap species per world and tune group size and the chance of baby spawns; those caps also apply to offspring.
+
 The plugin uses the standard `EntityDeathEvent` and is compatible with [RPGMoney Bedrock](https://github.com/BronzWarq/RPGMoney) through EconomyAPI for optional hunt-goal money rewards; both economy plugins remain optional for mob spawning. Installing another plugin that registers the same mob types may cause conflicts.
 
 Download the PHAR from the [fork's releases](https://github.com/BronzWarq/AZVanillaMobs/releases). To build it yourself, use PHP 8.4 with Phar:
@@ -54,7 +56,9 @@ The PHAR and its SHA-256 checksum will appear in `dist/`. The original author is
 - Per-world spawn profiles with mob weights, biome restrictions, category controls, and spawn caps
 - Bounded spawn attempts that use only already-loaded chunks
 - Optional rare hostile encounters with persistent health/damage settings and bonus drops
-- Five neutral animals with distinct health and stronger defensive attacks: polar bear, armadillo, rabbit, mooshroom, and parrot
+- Five animals with distinct behaviour: polar bears protect cubs, armadillos roll and resist damage, rabbits flee and jump, mooshrooms provide milk and mushrooms, and parrots can be tamed and perch on a sneaking owner's shoulder
+- Natural herds with configurable group size and baby chance; breedable animals can breed and babies grow over time
+- Polar bears defend nearby cubs from hostile players; per-profile species caps include naturally spawned mobs, babies, and bred offspring
 - New wildlife spawns by default in matching biomes; per-profile weights let admins tune or disable each species
 - Weighted rare archetypes with separate names, stats, and bonus drops
 - Configurable rare melee abilities: poison, wither, knockback, and life drain
@@ -81,7 +85,7 @@ The PHAR and its SHA-256 checksum will appear in `dist/`. The original author is
 - Vanilla loot tables
 - XP drops
 - Cooked drops from fire deaths
-- New wildlife retaliates only after a player attacks; species-specific HP and damage can be tuned in `combat-damage`
+- Adult defensive wildlife reacts to players near young; rabbits flee instead of fighting. Species-specific HP and damage can be tuned in `combat-damage`
 
 ## 🐴 Interactive Mobs
 - Rideable mobs support
@@ -175,6 +179,24 @@ spawn-profiles:
       zombie: 10
       skeleton: 10
       phantom: 2
+    mob-limits:
+      polar_bear: 8
+      armadillo: 12
+      rabbit: 24
+      mooshroom: 8
+      parrot: 16
+    group-sizes:
+      polar_bear: [2, 3]
+      armadillo: [2, 3]
+      rabbit: [2, 4]
+      mooshroom: [2, 3]
+      parrot: [2, 3]
+    baby-chances:
+      polar_bear: 0.15
+      armadillo: 0.15
+      rabbit: 0.2
+      mooshroom: 0.15
+      parrot: 0.15
     mob-biomes:
       husk: [desert, "badlands*"]
     mob-conditions:
@@ -223,6 +245,8 @@ bestiary:
 ```
 
 `time` supports `day`, `dawn`, `dusk`, and `night`; light values range from 0 to 15. `ground-blocks` accepts block names and `*`/`?` patterns. Hunt goals can count a mob ID, all species (`mob: "*"`), rare kills (`rare: true`), and optionally a biome. Set `period` to `daily` or `weekly` to track progress by UUID using UTC calendar periods; omit it for a lifetime goal. Rewards may include `items` and optional `money` (requires a compatible EconomyAPI plugin). A claim is reserved before payout; uncertain payouts are visible to admins with `/azm pending` and are never automatically replayed.
+
+For animal herds, `group-sizes` accepts a fixed number or `[minimum, maximum]` (1–8), `baby-chances` accepts a value from `0` to `1`, and `mob-limits` sets each species' per-world maximum. The cap counts adults, babies, and bred offspring. Each setting can be overridden separately in every spawn profile.
 
 Legacy world values such as `"world": "overworld"` remain supported. See [the survival-server guide](docs/SURVIVAL_GUIDE.md) for profile tuning and optional RPGMoney setup.
 

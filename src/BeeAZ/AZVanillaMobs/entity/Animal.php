@@ -10,6 +10,10 @@ use pocketmine\item\Item;
 use pocketmine\item\VanillaItems;
 use pocketmine\world\particle\HeartParticle;
 use pocketmine\entity\EntitySizeInfo;
+use pocketmine\nbt\tag\CompoundTag;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataFlags;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataProperties;
 
 abstract class Animal extends BaseMob
 {
@@ -28,6 +32,31 @@ abstract class Animal extends BaseMob
             $this->age = 0;
         }
         $this->panicTicks = 0;
+        $this->setAge($this->age);
+    }
+
+    public function saveNBT(): CompoundTag
+    {
+        return parent::saveNBT()
+            ->setInt('Age', $this->age)
+            ->setInt('InLove', $this->inLoveTicks);
+    }
+
+    /** Updates the saved animal age and the client-side baby state. */
+    public function setAge(int $age): void
+    {
+        $this->age = max(-24000, min(6000, $age));
+        $isBaby = $this->age < 0;
+        $this->setScale($isBaby ? 0.5 : 1.0);
+        $this->getNetworkProperties()->setGenericFlag(EntityMetadataFlags::BABY, $isBaby);
+        $this->getNetworkProperties()->setShort(EntityMetadataProperties::ENTITY_AGE, $this->age);
+    }
+
+    protected function syncNetworkData(EntityMetadataCollection $properties): void
+    {
+        parent::syncNetworkData($properties);
+        $properties->setGenericFlag(EntityMetadataFlags::BABY, $this->age < 0);
+        $properties->setShort(EntityMetadataProperties::ENTITY_AGE, $this->age);
     }
 
     protected function getBreedingItem(): Item
@@ -37,7 +66,7 @@ abstract class Animal extends BaseMob
 
     public function isBreedingItem(Item $item): bool
     {
-        return $item->getTypeId() === $this->getBreedingItem()->getTypeId();
+        return false;
     }
 
     public function onUpdate(int $currentTick): bool
@@ -47,7 +76,7 @@ abstract class Animal extends BaseMob
         if ($this->age < 0) {
             $this->age++;
             if ($this->age >= 0) {
-                $this->setScale(1.0);
+                $this->setAge(0);
             }
         } elseif ($this->age > 0) {
             $this->age--;
@@ -111,22 +140,22 @@ abstract class Animal extends BaseMob
 
         if ($this->age === 0 && $this->inLoveTicks <= 0 && $this->isBreedingItem($item)) {
             $this->inLoveTicks = 600;
-            $item->pop();
-            $player->getInventory()->setItemInHand($item);
+            if (!$player->isCreative()) {
+                $item->pop();
+                $player->getInventory()->setItemInHand($item);
+            }
             $this->getWorld()->addParticle($this->getLocation()->add(0, $this->getEyeHeight() + 0.5, 0), new HeartParticle(2));
             return true;
         }
 
         if ($this->age < 0 && $this->isBreedingItem($item)) {
 
-            $this->age += (int)abs($this->age * 0.1);
-            if ($this->age >= 0) {
-                $this->age = 0;
-                $this->setScale(1.0);
-            }
+            $this->setAge(min(0, $this->age + max(1, (int)abs($this->age * 0.1))));
 
-            $item->pop();
-            $player->getInventory()->setItemInHand($item);
+            if (!$player->isCreative()) {
+                $item->pop();
+                $player->getInventory()->setItemInHand($item);
+            }
 
             $this->getWorld()->addParticle($this->getLocation()->add(0, $this->getEyeHeight() + 0.5, 0), new HeartParticle(2));
             return true;
@@ -201,17 +230,23 @@ abstract class Animal extends BaseMob
                         $this->targetPosition = $entity->getPosition();
 
                         if ($this->location->distanceSquared($entity->getLocation()) < 4) {
+                            $classParts = explode('\\', static::class);
+                            $mobId = strtolower((string)end($classParts));
+                            $plugin = \pocketmine\Server::getInstance()->getPluginManager()->getPlugin('AZVanillaMobs');
+                            if ($plugin instanceof \BeeAZ\AZVanillaMobs\Main && !$plugin->canBreedMobInWorld($this->getWorld(), $mobId)) {
+                                return;
+                            }
+
                             $this->inLoveTicks = 0;
                             $entity->inLoveTicks = 0;
 
-                            $this->age = 6000;
-                            $entity->age = 6000;
+                            $this->setAge(6000);
+                            $entity->setAge(6000);
 
                             $class = static::class;
 
                             $baby = new $class(\pocketmine\entity\Location::fromObject($this->getPosition(), $this->getWorld()));
-                            $baby->age = -24000;
-                            $baby->setScale(0.5);
+                            $baby->setAge(-24000);
                             $baby->spawnToAll();
 
                             $this->getWorld()->addParticle($this->getLocation()->add(0, 1, 0), new HeartParticle(2));

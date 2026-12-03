@@ -26,9 +26,7 @@ class Mule extends Animal {
     }
 
     public function isBreedingItem(\pocketmine\item\Item $item): bool {
-        $typeId = $item->getTypeId();
-        return $typeId === \pocketmine\item\VanillaItems::GOLDEN_APPLE()->getTypeId() ||
-               $typeId === \pocketmine\item\VanillaItems::GOLDEN_CARROT()->getTypeId();
+        return false;
     }
 
     protected function initEntity(CompoundTag $nbt): void {

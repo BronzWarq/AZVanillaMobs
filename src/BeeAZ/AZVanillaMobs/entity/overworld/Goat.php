@@ -14,4 +14,8 @@ class Goat extends Animal {
     protected function getBreedingItem(): \pocketmine\item\Item {
         return \pocketmine\item\VanillaItems::WHEAT();
     }
+
+    public function isBreedingItem(\pocketmine\item\Item $item): bool {
+        return $item->equals($this->getBreedingItem(), false, false);
+    }
 }

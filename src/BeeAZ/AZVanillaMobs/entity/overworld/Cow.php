@@ -17,6 +17,10 @@ class Cow extends Animal {
         return \pocketmine\item\VanillaItems::WHEAT();
     }
 
+    public function isBreedingItem(\pocketmine\item\Item $item): bool {
+        return $item->equals($this->getBreedingItem(), false, false);
+    }
+
     public function onUpdate(int $currentTick): bool {
         if ($this->milkingCooldown > 0) {
             $this->milkingCooldown--;

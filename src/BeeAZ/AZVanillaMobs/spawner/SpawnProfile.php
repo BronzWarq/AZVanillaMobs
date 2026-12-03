@@ -46,6 +46,80 @@ final class SpawnProfile
             'endermite' => 0,
             'shulker' => 0,
         ],
+        'mob-limits' => [
+            'cow' => 20,
+            'pig' => 20,
+            'sheep' => 24,
+            'chicken' => 32,
+            'horse' => 12,
+            'donkey' => 10,
+            'mule' => 10,
+            'llama' => 12,
+            'traderllama' => 8,
+            'wolf' => 16,
+            'cat' => 12,
+            'ocelot' => 8,
+            'panda' => 8,
+            'fox' => 12,
+            'goat' => 12,
+            'camel' => 10,
+            'sniffer' => 6,
+            'bee' => 20,
+            'turtle' => 12,
+            'axolotl' => 12,
+            'frog' => 12,
+            'polar_bear' => 8,
+            'armadillo' => 12,
+            'rabbit' => 24,
+            'mooshroom' => 8,
+            'parrot' => 16,
+        ],
+        'group-sizes' => [
+            'cow' => [2, 4],
+            'pig' => [2, 4],
+            'sheep' => [2, 4],
+            'chicken' => [3, 5],
+            'horse' => [2, 4],
+            'donkey' => [2, 3],
+            'llama' => [2, 4],
+            'traderllama' => [1, 2],
+            'wolf' => [2, 4],
+            'cat' => [1, 2],
+            'ocelot' => [1, 2],
+            'panda' => [2, 3],
+            'fox' => [2, 3],
+            'goat' => [2, 3],
+            'camel' => [2, 3],
+            'sniffer' => [1, 2],
+            'polar_bear' => [2, 3],
+            'armadillo' => [2, 3],
+            'rabbit' => [2, 4],
+            'mooshroom' => [2, 3],
+            'parrot' => [2, 3],
+        ],
+        'baby-chances' => [
+            'cow' => 0.15,
+            'pig' => 0.15,
+            'sheep' => 0.15,
+            'chicken' => 0.2,
+            'horse' => 0.1,
+            'donkey' => 0.1,
+            'llama' => 0.1,
+            'traderllama' => 0.1,
+            'wolf' => 0.1,
+            'cat' => 0.1,
+            'ocelot' => 0.1,
+            'panda' => 0.15,
+            'fox' => 0.15,
+            'goat' => 0.15,
+            'camel' => 0.1,
+            'sniffer' => 0.1,
+            'polar_bear' => 0.15,
+            'armadillo' => 0.15,
+            'rabbit' => 0.2,
+            'mooshroom' => 0.15,
+            'parrot' => 0.15,
+        ],
         'mob-biomes' => [
             'husk' => ['desert', 'badlands*'],
             'stray' => ['snowy_*', 'frozen_*', 'ice_spikes', 'grove', 'jagged_peaks'],
@@ -128,6 +202,9 @@ final class SpawnProfile
             array_filter($disabledMobs, static fn(mixed $mob): bool => is_string($mob))
         ));
         $values['mob-weights'] = is_array($values['mob-weights'] ?? null) ? $values['mob-weights'] : [];
+        $values['mob-limits'] = is_array($values['mob-limits'] ?? null) ? $values['mob-limits'] : [];
+        $values['group-sizes'] = is_array($values['group-sizes'] ?? null) ? $values['group-sizes'] : [];
+        $values['baby-chances'] = is_array($values['baby-chances'] ?? null) ? $values['baby-chances'] : [];
         $values['mob-biomes'] = is_array($values['mob-biomes'] ?? null) ? $values['mob-biomes'] : [];
         $values['mob-conditions'] = is_array($values['mob-conditions'] ?? null) ? $values['mob-conditions'] : [];
         $values['rare-encounters'] = is_array($values['rare-encounters'] ?? null)
@@ -160,10 +237,13 @@ final class SpawnProfile
     public function weight(string $mobName): float
     {
         $key = strtolower($mobName);
-        if (in_array($key, $this->values['disabled-mobs'], true)) {
-            return 0.0;
+        $normalizedKey = self::normalizeMobKey($key);
+        foreach ($this->values['disabled-mobs'] as $disabled) {
+            if (self::normalizeMobKey($disabled) === $normalizedKey) {
+                return 0.0;
+            }
         }
-        $value = $this->values['mob-weights'][$key] ?? 1;
+        $value = self::mobSetting($this->values['mob-weights'], $key) ?? 1;
         if (!is_numeric($value)) {
             return 0.0;
         }
@@ -171,9 +251,48 @@ final class SpawnProfile
         return is_finite($weight) ? max(0.0, min(1000.0, $weight)) : 0.0;
     }
 
+    public function mobLimit(string $mobName): ?int
+    {
+        $value = self::mobSetting($this->values['mob-limits'], $mobName);
+        if (!is_numeric($value) || !is_finite((float)$value)) {
+            return null;
+        }
+        return max(0, min(10000, (int)$value));
+    }
+
+    public function groupSize(string $mobName): int
+    {
+        $value = self::mobSetting($this->values['group-sizes'], $mobName) ?? [1, 1];
+        if (is_numeric($value)) {
+            $minimum = $maximum = (int)$value;
+        } elseif (is_array($value)) {
+            if (array_is_list($value)) {
+                $minimum = is_numeric($value[0] ?? null) ? (int)$value[0] : 1;
+                $maximum = is_numeric($value[1] ?? null) ? (int)$value[1] : $minimum;
+            } else {
+                $minimum = is_numeric($value['min'] ?? null) ? (int)$value['min'] : 1;
+                $maximum = is_numeric($value['max'] ?? null) ? (int)$value['max'] : $minimum;
+            }
+        } else {
+            return 1;
+        }
+        $minimum = max(1, min(8, $minimum));
+        $maximum = max($minimum, min(8, $maximum));
+        return mt_rand($minimum, $maximum);
+    }
+
+    public function babyChance(string $mobName): float
+    {
+        $value = self::mobSetting($this->values['baby-chances'], $mobName) ?? 0.0;
+        if (!is_numeric($value) || !is_finite((float)$value)) {
+            return 0.0;
+        }
+        return max(0.0, min(1.0, (float)$value));
+    }
+
     public function allowsBiome(string $mobName, string $biomeName): bool
     {
-        $patterns = $this->values['mob-biomes'][strtolower($mobName)] ?? null;
+        $patterns = self::mobSetting($this->values['mob-biomes'], $mobName);
         if ($patterns === null) {
             return true;
         }
@@ -192,7 +311,7 @@ final class SpawnProfile
     /** @param array{time?:string,light?:int,y?:int,weather?:string,ground?:string} $context */
     public function allowsSpawnConditions(string $mobName, array $context): bool
     {
-        $condition = $this->values['mob-conditions'][strtolower($mobName)] ?? null;
+        $condition = self::mobSetting($this->values['mob-conditions'], $mobName);
         if ($condition === null) {
             return true;
         }
@@ -266,6 +385,27 @@ final class SpawnProfile
         $normalized = preg_replace('/^minecraft[:_]/', '', $normalized) ?? $normalized;
         $normalized = preg_replace('/[^a-z0-9*?]+/', '_', $normalized) ?? '';
         return trim($normalized, '_');
+    }
+
+    /** Reads profile keys whether the mob name uses Bedrock underscores or a compact PHP class name. */
+    public static function mobSetting(array $settings, string $mobName): mixed
+    {
+        $key = strtolower($mobName);
+        if (array_key_exists($key, $settings)) {
+            return $settings[$key];
+        }
+        $normalizedKey = self::normalizeMobKey($key);
+        foreach ($settings as $candidate => $value) {
+            if (is_string($candidate) && self::normalizeMobKey($candidate) === $normalizedKey) {
+                return $value;
+            }
+        }
+        return null;
+    }
+
+    private static function normalizeMobKey(string $mobName): string
+    {
+        return strtolower(str_replace(['_', '-'], '', $mobName));
     }
 
     private static function boundedInt(mixed $value, int $default, int $min, int $max): int

@@ -57,6 +57,52 @@ class Main extends PluginBase {
         return $this->spawnerTask?->getStatusSnapshot() ?? [];
     }
 
+    /** Keeps offspring within the same profile and global species caps as natural spawns. */
+    public function canBreedMobInWorld(World $world, string $mobId): bool {
+        $mobId = strtolower(str_replace('minecraft:', '', $mobId));
+        $config = $this->getConfig()->getAll();
+        $worlds = is_array($config['worlds'] ?? null) ? $config['worlds'] : [];
+        $worldEntry = $worlds[$world->getFolderName()] ?? 'overworld';
+        if (!is_string($worldEntry) && !is_array($worldEntry)) {
+            $worldEntry = 'overworld';
+        }
+        $profile = \BeeAZ\AZVanillaMobs\spawner\SpawnProfile::resolve($config, $world->getFolderName(), $worldEntry);
+        $profileLimit = $profile->mobLimit($mobId);
+        $typeLimits = $config['entity-type-limits'] ?? [];
+        $globalLimit = is_array($typeLimits) ? \BeeAZ\AZVanillaMobs\spawner\SpawnProfile::mobSetting($typeLimits, $mobId) : null;
+        if ($profileLimit === 0 || (is_numeric($globalLimit) && (int)$globalLimit <= 0)) {
+            return false;
+        }
+        $needsGlobalCount = is_numeric($globalLimit);
+        if ($profileLimit === null && !$needsGlobalCount) {
+            return true;
+        }
+
+        $worldSpeciesCount = 0;
+        $globalCount = 0;
+        $worldsToScan = $needsGlobalCount ? $this->getServer()->getWorldManager()->getWorlds() : [$world];
+        foreach ($worldsToScan as $loadedWorld) {
+            $isCurrentWorld = $loadedWorld === $world;
+            foreach ($loadedWorld->getEntities() as $entity) {
+                if (!$entity instanceof \BeeAZ\AZVanillaMobs\entity\BaseMob || $entity->isFlaggedForDespawn()) {
+                    continue;
+                }
+                $parts = explode('\\', $entity::class);
+                if (strtolower((string)end($parts)) !== $mobId) {
+                    continue;
+                }
+                if ($isCurrentWorld) {
+                    ++$worldSpeciesCount;
+                }
+                if ($needsGlobalCount) {
+                    ++$globalCount;
+                }
+            }
+        }
+        return ($profileLimit === null || $worldSpeciesCount < $profileLimit)
+            && (!$needsGlobalCount || $globalCount < max(0, (int)$globalLimit));
+    }
+
     public function getSurvivalDataStore(): ?\BeeAZ\AZVanillaMobs\utils\SurvivalDataStore {
         return $this->survivalDataStore;
     }
@@ -206,6 +252,47 @@ class Main extends PluginBase {
                     }
                 } elseif (array_key_exists('mob-weights', $profile)) {
                     $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "mob-weights" must be a mapping.');
+                }
+                if (array_key_exists('mob-limits', $profile)) {
+                    if (!is_array($profile['mob-limits'])) {
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "mob-limits" must be a mapping.');
+                    } else {
+                        foreach ($profile['mob-limits'] as $mob => $limit) {
+                            if (!is_numeric($limit) || !is_finite((float)$limit) || (float)$limit < 0 || (float)$limit > 10000 || floor((float)$limit) !== (float)$limit) {
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an invalid mob-limits.' . (string)$mob . ' value; use an integer from 0 to 10000.');
+                            }
+                        }
+                    }
+                }
+                if (array_key_exists('group-sizes', $profile)) {
+                    if (!is_array($profile['group-sizes'])) {
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "group-sizes" must be a mapping.');
+                    } else {
+                        foreach ($profile['group-sizes'] as $mob => $size) {
+                            if (is_array($size)) {
+                                $minimum = array_is_list($size) ? ($size[0] ?? null) : ($size['min'] ?? null);
+                                $maximum = array_is_list($size) ? ($size[1] ?? $minimum) : ($size['max'] ?? $minimum);
+                            } else {
+                                $minimum = $maximum = $size;
+                            }
+                            if (!is_numeric($minimum) || !is_numeric($maximum) || !is_finite((float)$minimum) || !is_finite((float)$maximum)
+                                || (float)$minimum < 1 || (float)$maximum > 8 || floor((float)$minimum) !== (float)$minimum
+                                || floor((float)$maximum) !== (float)$maximum || (int)$maximum < (int)$minimum) {
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an invalid group-sizes.' . (string)$mob . ' value; use a size or min/max range from 1 to 8.');
+                            }
+                        }
+                    }
+                }
+                if (array_key_exists('baby-chances', $profile)) {
+                    if (!is_array($profile['baby-chances'])) {
+                        $this->warnConfiguration('Spawn profile "' . (string)$name . '" setting "baby-chances" must be a mapping.');
+                    } else {
+                        foreach ($profile['baby-chances'] as $mob => $chance) {
+                            if (!is_numeric($chance) || !is_finite((float)$chance) || (float)$chance < 0 || (float)$chance > 1) {
+                                $this->warnConfiguration('Spawn profile "' . (string)$name . '" has an invalid baby-chances.' . (string)$mob . ' value; use a number from 0 to 1.');
+                            }
+                        }
+                    }
                 }
                 if (array_key_exists('mob-biomes', $profile)) {
                     if (!is_array($profile['mob-biomes'])) {
