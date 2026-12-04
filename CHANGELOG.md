@@ -1,16 +1,20 @@
-# Unreleased
+# AZVanillaMobs 1.4.0
 
 ## Русский
 
 - Добавлено видовое поведение животных: белые медведи защищают детёнышей; броненосцы сворачиваются рядом с угрозой и получают 30% обычного урона; кролики убегают и прыгают; грибные коровы дают молоко и рагу, а стрижка приносит грибы; попугаев можно приручить семенами, посадить рядом с игроком и носить на плече, когда игрок крадётся.
-- Добавлены группы естественного спавна, настраиваемая вероятность детёнышей, корректное кормление для размножения и взросление. Профиль ограничивает численность вида в мире, включая детёнышей и потомство; белые медведи защищают детёнышей от враждебных игроков.
+- Добавлены группы естественного спавна, настраиваемая вероятность детёнышей, кормление подходящей едой для размножения и взросление. Профиль ограничивает численность вида в мире, включая детёнышей и потомство.
 - Добавлены настройки профиля `mob-limits`, `group-sizes` и `baby-chances`; ограничения применяются и к естественным группам, и к размножению.
 
 ## English
 
 - Add species-specific animal behaviour: polar bears protect cubs; armadillos curl near threats and take 30% of normal damage; rabbits flee and jump; mooshrooms provide milk and stew, and shearing them yields mushrooms; parrots can be tamed with seeds, told to sit, and perch on a sneaking owner's shoulder.
-- Add natural herds, configurable baby chances, correct food-based breeding, and growth. Profiles cap each species per world, including babies and offspring; polar bears defend nearby cubs from hostile players.
+- Add natural herds, configurable baby chances, food-based breeding, and growth. Profiles cap each species per world, including babies and offspring.
 - Add profile settings `mob-limits`, `group-sizes`, and `baby-chances`, enforced for natural groups and breeding.
+
+# Unreleased
+
+No unreleased changes.
 
 # AZVanillaMobs 1.3.0
 

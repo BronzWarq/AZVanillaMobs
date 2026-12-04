@@ -1,8 +1,6 @@
 # 🐾 AZVanillaMobs
 
-Release **1.3.0** targets PocketMine-MP 5.44.x and PHP 8.4; see the [release notes](docs/releases/v1.3.0.md). It adds five defensive animal species with distinct health and damage, default biome spawns, drops, and spawn eggs. Existing `config.yml` files are not overwritten; the new species receive built-in spawn defaults, and their weights and damage can be adjusted in the configuration.
-
-The current unreleased development adds unique animal behaviour, correct food-based breeding for breedable species, baby growth, and natural herds. Profile settings cap species per world and tune group size and the chance of baby spawns; those caps also apply to offspring.
+Release **1.4.0** targets PocketMine-MP 5.44.x and PHP 8.4; see the [release notes](docs/releases/v1.4.0.md). It adds species-specific animal behaviour, natural herds, configurable baby spawns, breeding, and growth. Per-world species caps also apply to babies and offspring.
 
 The plugin uses the standard `EntityDeathEvent` and is compatible with [RPGMoney Bedrock](https://github.com/BronzWarq/RPGMoney) through EconomyAPI for optional hunt-goal money rewards; both economy plugins remain optional for mob spawning. Installing another plugin that registers the same mob types may cause conflicts.
 
@@ -85,7 +83,7 @@ The PHAR and its SHA-256 checksum will appear in `dist/`. The original author is
 - Vanilla loot tables
 - XP drops
 - Cooked drops from fire deaths
-- Adult defensive wildlife reacts to players near young; rabbits flee instead of fighting. Species-specific HP and damage can be tuned in `combat-damage`
+- Polar bears defend nearby cubs from hostile players; rabbits flee instead of fighting. Species-specific HP and damage can be tuned in `combat-damage`
 
 ## 🐴 Interactive Mobs
 - Rideable mobs support
