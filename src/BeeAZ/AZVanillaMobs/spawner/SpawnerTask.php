@@ -181,16 +181,7 @@ class SpawnerTask extends Task
                         continue;
                     }
                 }
-                ++$this->totalMobs;
-                ++$this->worldMobCounts[$worldName];
-                ++$this->entityTypeCounts[$entity::class];
-                $mobId = strtolower(str_replace('minecraft:', '', $entity->getNetworkTypeId()));
-                ++$this->mobIdCounts[$mobId];
-                $profileMobName = $this->shortMobName($entity::class);
-                $this->worldSpeciesCounts[$worldName][$profileMobName] = ($this->worldSpeciesCounts[$worldName][$profileMobName] ?? 0) + 1;
-                if ($entity->isRareEncounter()) {
-                    ++$this->rareMobCounts[$worldName];
-                }
+                $this->recordSpawnedMob($entity);
             }
         }
     }
@@ -443,6 +434,7 @@ class SpawnerTask extends Task
         if ($class === null) {
             return $this->reject('all-mob-weights-zero');
         }
+        $mobName = $this->shortMobName($class);
         if ($class === \BeeAZ\AZVanillaMobs\entity\nether\Strider::class) {
             if ($netherLavaSurfaceY === null) {
                 return $this->reject('strider-needs-lava-surface');
@@ -450,7 +442,14 @@ class SpawnerTask extends Task
             $spawnY = $netherLavaSurfaceY + 1;
         }
 
+        if ($class === \BeeAZ\AZVanillaMobs\entity\overworld\Phantom::class) {
+            $spawnY += mt_rand(20, 25);
+        }
         $height = $class === \BeeAZ\AZVanillaMobs\entity\the_end\Enderman::class ? 3 : 2;
+        $topOffset = $class === \BeeAZ\AZVanillaMobs\entity\nether\Ghast::class ? 3 : $height - 1;
+        if (!$world->isInWorld($x, $spawnY, $z) || !$world->isInWorld($x, $spawnY + $topOffset, $z)) {
+            return $this->reject('spawn-outside-world');
+        }
         if ($class === \BeeAZ\AZVanillaMobs\entity\nether\Ghast::class) {
             for ($dx = -1; $dx <= 2; ++$dx) {
                 for ($dy = 0; $dy <= 3; ++$dy) {
@@ -481,9 +480,6 @@ class SpawnerTask extends Task
             }
         }
 
-        if ($class === \BeeAZ\AZVanillaMobs\entity\overworld\Phantom::class) {
-            $spawnY += mt_rand(20, 25);
-        }
         $spawnPosition = new Position($x + 0.5, $spawnY, $z + 0.5, $world);
         try {
             $entity = new $class(Location::fromObject($spawnPosition, $world, mt_rand(0, 360), 0));
@@ -544,13 +540,13 @@ class SpawnerTask extends Task
         $class = $entity::class;
         $mobId = strtolower(str_replace('minecraft:', '', $entity->getNetworkTypeId()));
         ++$this->totalMobs;
-        ++$this->worldMobCounts[$worldName];
-        ++$this->entityTypeCounts[$class];
-        ++$this->mobIdCounts[$mobId];
+        $this->worldMobCounts[$worldName] = ($this->worldMobCounts[$worldName] ?? 0) + 1;
+        $this->entityTypeCounts[$class] = ($this->entityTypeCounts[$class] ?? 0) + 1;
+        $this->mobIdCounts[$mobId] = ($this->mobIdCounts[$mobId] ?? 0) + 1;
         $profileMobName = $this->shortMobName($class);
         $this->worldSpeciesCounts[$worldName][$profileMobName] = ($this->worldSpeciesCounts[$worldName][$profileMobName] ?? 0) + 1;
         if ($entity->isRareEncounter()) {
-            ++$this->rareMobCounts[$worldName];
+            $this->rareMobCounts[$worldName] = ($this->rareMobCounts[$worldName] ?? 0) + 1;
         }
     }
 
