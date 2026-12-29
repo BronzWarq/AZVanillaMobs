@@ -1,3 +1,17 @@
+# AZVanillaMobs 1.4.1
+
+## Русский
+
+- Исправлено применение профиля выбранного вида при формировании стада: размер группы, лимиты и шанс детёнышей больше не берутся от другого кандидата.
+- Счётчики естественного спавна безопасно инициализируются после очистки.
+- Для фантомов проверяется итоговая высота и свободное место перед созданием.
+
+## English
+
+- Apply the selected species profile when creating a herd so group size, caps, and baby chance no longer come from another candidate.
+- Initialize natural-spawn counters safely after cleanup.
+- Validate a phantom's final height and clearance before spawning.
+
 # AZVanillaMobs 1.4.0
 
 ## Русский

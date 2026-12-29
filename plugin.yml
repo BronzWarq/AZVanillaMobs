@@ -1,5 +1,5 @@
 name: AZVanillaMobs
-version: 1.4.0
+version: 1.4.1
 main: BeeAZ\AZVanillaMobs\Main
 api: 5.0.0
 authors: [BeeAZ, BronzWarq]
